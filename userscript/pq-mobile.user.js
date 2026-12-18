@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.4.1
+// @version      0.5.0
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.4.1';
+  const VERSION = '0.5.0';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -6964,6 +6964,197 @@
 })();
   }
   if (store.get('meiko', true)) { try { runMeiko(); } catch (e) { /* 推薦腳本出錯不影響本腳本 */ } }
+  // 技能條件的狀態／技能選單旁加「🔎 分類」（依職業分組＋搜尋；和電腦版、Android 共用 status_picker.js）
+  function runStatusPicker() {
+// 狀態／技能選單分類（電腦版、Android、iOS 腳本共用）
+// 遊戲技能條件裡的「自己有這些狀態」「隊友身上有」「上一招是」等「＋加入…」下拉選單很長，這個腳本在選單旁邊加一個「🔎 分類」按鈕：
+// 打開後依職業分組（目前角色學過的職業排最前面）並可搜尋；點選一項就像在原本的選單選它一樣（設定選單的值並送出 change 事件）。
+// 不改遊戲選單本身、不讀寫 Cookie／儲存空間、不連網、不點擊遊戲按鈕。分組依遊戲資料中各技能可學的職業整理（2026-12-19）。
+(() => {
+  const FLAG = '__PQ_STATUS_PICKER__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  const LABELS = new Set(['自己有這些狀態', '自己沒有這些狀態', '隊友身上有', '隊友身上沒有', '有隊友身上沒有',
+    '要給的隊友有這些狀態', '要給的隊友沒有這些狀態', '正在打的怪有這些狀態', '正在打的怪沒有這些狀態', '上一招是']);
+  const SUFFIX = '：加入';
+
+  const ORDER = ['劍士系', '騎士', '十字軍', '魔法師系', '巫師', '賢者', '弓箭手系', '獵人', '詩人／舞孃',
+    '服事系', '祭司', '武僧', '商人系', '鐵匠', '鍊金術師', '盜賊系', '刺客', '流氓', '初心者', '其他（道具、狀態）'];
+  const OTHER = '其他（道具、狀態）';
+  const FIRST_OF = { 騎士: '劍士系', 十字軍: '劍士系', 巫師: '魔法師系', 賢者: '魔法師系', 獵人: '弓箭手系', '詩人／舞孃': '弓箭手系',
+    祭司: '服事系', 武僧: '服事系', 鐵匠: '商人系', 鍊金術師: '商人系', 刺客: '盜賊系', 流氓: '盜賊系' };
+  const GROUPS = {
+    劍士系: 'SM_AUTOBERSERK SM_BASH SM_ENDURE SM_FATALBLOW SM_MAGNUM SM_MOVINGRECOVERY SM_PROVOKE SM_RECOVERY SM_SWORD SM_TWOHAND',
+    騎士: 'KN_AUTOCOUNTER KN_BOWLINGBASH KN_BRANDISHSPEAR KN_CAVALIERMASTERY KN_CHARGEATK KN_PIERCE KN_RIDING KN_SPEARBOOMERANG KN_SPEARMASTERY KN_SPEARSTAB KN_TWOHANDQUICKEN LK_AURABLADE LK_BERSERK LK_CONCENTRATION LK_HEADCRUSH LK_JOINTBEAT LK_PARRYING LK_SPIRALPIERCE LK_TENSIONRELAX',
+    十字軍: 'CR_AUTOGUARD CR_DEFENDER CR_DEVOTION CR_GRANDCROSS CR_HOLYCROSS CR_PROVIDENCE CR_REFLECTSHIELD CR_SHIELDBOOMERANG CR_SHIELDCHARGE CR_SHRINK CR_SPEARQUICKEN CR_TRUST PA_GOSPEL PA_PRESSURE PA_SACRIFICE PA_SHIELDCHAIN',
+    魔法師系: 'MG_COLDBOLT MG_ENERGYCOAT MG_FIREBALL MG_FIREBOLT MG_FIREWALL MG_FROSTDIVER MG_LIGHTNINGBOLT MG_NAPALMBEAT MG_SAFETYWALL MG_SIGHT MG_SOULSTRIKE MG_SRECOVERY MG_STONECURSE MG_THUNDERSTORM',
+    巫師: 'HW_GANBANTEIN HW_GRAVITATION HW_MAGICCRASHER HW_MAGICPOWER HW_NAPALMVULCAN HW_SOULDRAIN WZ_EARTHSPIKE WZ_ESTIMATION WZ_FIREPILLAR WZ_FROSTNOVA WZ_HEAVENDRIVE WZ_ICEWALL WZ_JUPITEL WZ_METEOR WZ_QUAGMIRE WZ_SIGHTBLASTER WZ_SIGHTRASHER WZ_STORMGUST WZ_VERMILION WZ_WATERBALL',
+    賢者: 'PF_DOUBLECASTING PF_FOGWALL PF_HPCONVERSION PF_MEMORIZE PF_MINDBREAKER PF_SOULBURN PF_SOULCHANGE PF_SPIDERWEB SA_ABRACADABRA SA_ADVANCEDBOOK SA_AUTOSPELL SA_CASTCANCEL SA_CREATECON SA_DELUGE SA_DISPELL SA_DRAGONOLOGY SA_ELEMENTFIRE SA_ELEMENTGROUND SA_ELEMENTWATER SA_ELEMENTWIND SA_FLAMELAUNCHER SA_FREECAST SA_FROSTWEAPON SA_LANDPROTECTOR SA_LIGHTNINGLOADER SA_MAGICROD SA_SEISMICWEAPON SA_SPELLBREAKER SA_VIOLENTGALE SA_VOLCANO',
+    弓箭手系: 'AC_CHARGEARROW AC_CONCENTRATION AC_DOUBLE AC_MAKINGARROW AC_OWL AC_SHOWER AC_VULTURE',
+    獵人: 'HT_ANKLESNARE HT_BEASTBANE HT_BLASTMINE HT_BLITZBEAT HT_CLAYMORETRAP HT_DETECTING HT_FALCON HT_FLASHER HT_FREEZINGTRAP HT_LANDMINE HT_PHANTASMIC HT_REMOVETRAP HT_SANDMAN HT_SHOCKWAVE HT_SKIDTRAP HT_SPRINGTRAP HT_STEELCROW HT_TALKIEBOX SN_FALCONASSAULT SN_SHARPSHOOTING SN_SIGHT SN_WINDWALK',
+    '詩人／舞孃': 'BA_APPLEIDUN BA_ASSASSINCROSS BA_DISSONANCE BA_FROSTJOKER BA_MUSICALLESSON BA_MUSICALSTRIKE BA_PANGVOICE BA_POEMBRAGI BA_WHISTLE BD_ADAPTATION BD_DRUMBATTLEFIELD BD_ENCORE BD_ETERNALCHAOS BD_INTOABYSS BD_LULLABY BD_RICHMANKIM BD_RINGNIBELUNGEN BD_ROKISWEIL BD_SIEGFRIED CG_ARROWVULCAN CG_HERMODE CG_MARIONETTE CG_MOONLIT CG_TAROTCARD DC_DANCINGLESSON DC_DONTFORGETME DC_FORTUNEKISS DC_HUMMING DC_SCREAM DC_SERVICEFORYOU DC_THROWARROW DC_UGLYDANCE',
+    服事系: 'AL_ANGELUS AL_BLESSING AL_CRUCIS AL_CURE AL_DECAGI AL_DEMONBANE AL_DP AL_HEAL AL_HOLYLIGHT AL_HOLYWATER AL_INCAGI AL_PNEUMA AL_RUWACH AL_TELEPORT AL_WARP',
+    祭司: 'ALL_RESURRECTION HP_ASSUMPTIO HP_BASILICA HP_MANARECHARGE HP_MEDITATIO PR_ASPERSIO PR_BENEDICTIO PR_GLORIA PR_IMPOSITIO PR_KYRIE PR_LEXAETERNA PR_LEXDIVINA PR_MACEMASTERY PR_MAGNIFICAT PR_MAGNUS PR_REDEMPTIO PR_SANCTUARY PR_SLOWPOISON PR_STRECOVERY PR_SUFFRAGIUM PR_TURNUNDEAD',
+    武僧: 'CH_CHAINCRUSH CH_PALMSTRIKE CH_SOULCOLLECT CH_TIGERFIST MO_ABSORBSPIRITS MO_BALKYOUNG MO_BLADESTOP MO_BODYRELOCATION MO_CALLSPIRITS MO_CHAINCOMBO MO_COMBOFINISH MO_DODGE MO_EXPLOSIONSPIRITS MO_EXTREMITYFIST MO_FINGEROFFENSIVE MO_INVESTIGATE MO_IRONHAND MO_KITRANSLATION MO_SPIRITSRECOVERY MO_STEELBODY MO_TRIPLEATTACK',
+    商人系: 'ALL_BUYING_STORE MC_CARTREVOLUTION MC_CHANGECART MC_DISCOUNT MC_IDENTIFY MC_INCCARRY MC_LOUD MC_MAMMONITE MC_OVERCHARGE MC_PUSHCART MC_VENDING',
+    鐵匠: 'BS_ADRENALINE BS_AXE BS_DAGGER BS_ENCHANTEDSTONE BS_FINDINGORE BS_HAMMERFALL BS_HILTBINDING BS_IRON BS_KNUCKLE BS_MACE BS_MAXIMIZE BS_ORIDEOCON BS_OVERTHRUST BS_REPAIRWEAPON BS_SKINTEMPER BS_SPEAR BS_STEEL BS_SWORD BS_TWOHANDSWORD BS_UNFAIRLYTRICK BS_WEAPONPERFECT BS_WEAPONRESEARCH WS_CARTBOOST WS_CARTTERMINATION WS_MELTDOWN WS_OVERTHRUSTMAX WS_WEAPONREFINE',
+    鍊金術師: 'AM_ACIDTERROR AM_AXEMASTERY AM_BIOETHICS AM_CALLHOMUN AM_CANNIBALIZE AM_CP_ARMOR AM_CP_HELM AM_CP_SHIELD AM_CP_WEAPON AM_DEMONSTRATION AM_LEARNINGPOTION AM_PHARMACY AM_POTIONPITCHER AM_REST AM_RESURRECTHOMUN AM_SPHEREMINE CR_ACIDDEMONSTRATION CR_CULTIVATION CR_FULLPROTECTION CR_SLIMPITCHER',
+    盜賊系: 'TF_BACKSLIDING TF_DETOXIFY TF_DOUBLE TF_HIDING TF_MISS TF_PICKSTONE TF_POISON TF_SPRINKLESAND TF_STEAL TF_THROWSTONE',
+    刺客: 'ASC_BREAKER ASC_CDP ASC_EDP ASC_KATAR ASC_METEORASSAULT AS_CLOAKING AS_ENCHANTPOISON AS_GRIMTOOTH AS_KATAR AS_LEFT AS_POISONREACT AS_RIGHT AS_SONICACCEL AS_SONICBLOW AS_SPLASHER AS_VENOMDUST AS_VENOMKNIFE',
+    流氓: 'RG_BACKSTAP RG_CLEANER RG_CLOSECONFINE RG_COMPULSION RG_FLAGGRAFFITI RG_GANGSTER RG_GRAFFITI RG_INTIMIDATE RG_PLAGIARISM RG_RAID RG_SNATCHER RG_STEALCOIN RG_STRIPARMOR RG_STRIPHELM RG_STRIPSHIELD RG_STRIPWEAPON RG_TUNNELDRIVE ST_CHASEWALK ST_FULLSTRIP ST_PRESERVE ST_REJECTSWORD',
+    初心者: 'NV_BASIC NV_FIRSTAID',
+  };
+  // 資料裡沒有的技能編號，依前綴判斷
+  const PREFIX = { SM: '劍士系', KN: '騎士', LK: '騎士', PA: '十字軍', MG: '魔法師系', WZ: '巫師', HW: '巫師', SA: '賢者', PF: '賢者',
+    AC: '弓箭手系', HT: '獵人', SN: '獵人', BA: '詩人／舞孃', DC: '詩人／舞孃', BD: '詩人／舞孃', CG: '詩人／舞孃',
+    AL: '服事系', PR: '祭司', HP: '祭司', MO: '武僧', CH: '武僧', MC: '商人系', BS: '鐵匠', WS: '鐵匠', AM: '鍊金術師',
+    TF: '盜賊系', AS: '刺客', ASC: '刺客', RG: '流氓', ST: '流氓', NV: '初心者' };
+  const MAP = new Map();
+  for (const g of Object.keys(GROUPS)) for (const id of GROUPS[g].split(' ')) MAP.set(id, g);
+  const groupOf = (id) => MAP.get(id) || (/^[A-Z]+_[A-Z0-9_]+$/.test(id) && PREFIX[id.split('_')[0]]) || OTHER;
+
+  // 目前角色學過的技能（從技能條件編輯器的 React 屬性 learned 讀取；讀不到就不排序）
+  function learnedOf(sel) {
+    const k = Object.keys(sel).find((x) => x.startsWith('__reactFiber$'));
+    let f = k ? sel[k] : null;
+    for (let i = 0; f && i < 60; i++, f = f.return) {
+      const p = f.memoizedProps;
+      if (p && p.learned && typeof p.learned === 'object' && !Array.isArray(p.learned)) return p.learned;
+    }
+    return null;
+  }
+  function myGroups(learned) {
+    if (!learned) return [];
+    const count = new Map();
+    for (const id of Object.keys(learned)) {
+      if (!(learned[id] > 0)) continue;
+      const g = groupOf(id);
+      if (g !== OTHER && g !== '初心者') count.set(g, (count.get(g) || 0) + 1);
+    }
+    let second = null, best = 0;
+    for (const [g, n] of count) if (FIRST_OF[g] && n > best) { second = g; best = n; }
+    if (second) return [second, FIRST_OF[second]];
+    let first = null; best = 0;
+    for (const [g, n] of count) if (!FIRST_OF[g] && n > best) { first = g; best = n; }
+    return first ? [first] : [];
+  }
+
+  const labelOf = (sel) => {
+    const a = sel.getAttribute('aria-label') || '';
+    return a.endsWith(SUFFIX) ? a.slice(0, -SUFFIX.length) : null;
+  };
+  const isTarget = (sel) => LABELS.has(labelOf(sel) || '') && sel.options.length > 1 && sel.options[0].value === '';
+
+  // ── 彈出視窗（Shadow DOM，不受遊戲樣式影響） ──
+  let host = null;
+  function close() { if (host) { host.remove(); host = null; } }
+
+  function el(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    if (props) for (const k of Object.keys(props)) {
+      if (k === 'on') for (const ev of Object.keys(props.on)) e.addEventListener(ev, props.on[ev]);
+      else if (k === 'style') e.setAttribute('style', props.style);
+      else e[k] = props[k];
+    }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+
+  function pick(sel, value) {
+    close();
+    if (!sel.isConnected) return;
+    const has = [...sel.options].some((o) => o.value === value);
+    if (!has) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(sel, value);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function dark() {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.body).backgroundColor || '');
+    if (!m) return false;
+    return (+m[1] * 299 + +m[2] * 587 + +m[3] * 114) / 1000 < 128;
+  }
+
+  function open(sel) {
+    close();
+    const title = labelOf(sel) || '選擇';
+    const items = [...sel.options].filter((o) => o.value !== '').map((o) => ({ id: o.value, name: (o.textContent || '').trim(), group: groupOf(o.value) }));
+    const mine = myGroups(learnedOf(sel));
+    const order = [...mine, ...ORDER.filter((g) => !mine.includes(g))];
+    const d = dark();
+    const C = d ? { bg: '#1e1f24', fg: '#e8e8e8', dim: '#9aa0aa', line: '#3a3d45', btn: '#2b2e35', hit: '#3d5a99' }
+                : { bg: '#ffffff', fg: '#1b1b1b', dim: '#6b7280', line: '#d6d9e0', btn: '#f1f3f7', hit: '#cfe0ff' };
+    host = document.createElement('div');
+    host.setAttribute('data-pq-status-picker', '');
+    const root = host.attachShadow({ mode: 'open' });
+    const style = el('style');
+    style.textContent = `
+      .back { position: fixed; inset: 0; z-index: 2147483646; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
+      .box { background: ${C.bg}; color: ${C.fg}; width: min(460px, 94vw); max-height: 82vh; display: flex; flex-direction: column;
+        border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font: 14px/1.4 system-ui, "Microsoft JhengHei", sans-serif; }
+      .head { display: flex; gap: 6px; align-items: center; padding: 10px; border-bottom: 1px solid ${C.line}; }
+      .head b { flex: 1; font-size: 15px; }
+      input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 7px 9px; border: 1px solid ${C.line}; border-radius: 8px; background: ${C.btn}; color: ${C.fg}; }
+      .x { border: 0; background: none; color: ${C.fg}; font-size: 20px; cursor: pointer; padding: 0 6px; }
+      .search { padding: 8px 10px; }
+      .list { overflow-y: auto; padding: 0 10px 12px; -webkit-overflow-scrolling: touch; }
+      .g { margin-top: 10px; font-weight: 700; color: ${C.dim}; font-size: 13px; }
+      .g.mine { color: #E0262B; }
+      .items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+      .it { border: 1px solid ${C.line}; background: ${C.btn}; color: ${C.fg}; border-radius: 7px; padding: 6px 9px; font-size: 14px; cursor: pointer; }
+      .it:hover, .it:focus { background: ${C.hit}; outline: none; }
+      .none { color: ${C.dim}; padding: 12px 0; }`;
+    const q = el('input', { type: 'search', placeholder: '搜尋名稱（例如：祝福、加速、毒）', autocomplete: 'off' });
+    const list = el('div', { className: 'list' });
+    function render() {
+      const t = q.value.trim().toLowerCase();
+      list.replaceChildren();
+      let shown = 0;
+      for (const g of order) {
+        const rows = items.filter((x) => x.group === g && (!t || x.name.toLowerCase().includes(t) || x.id.toLowerCase().includes(t)));
+        if (!rows.length) continue;
+        shown += rows.length;
+        list.append(el('div', { className: 'g' + (mine.includes(g) ? ' mine' : ''), textContent: (mine.includes(g) ? '⭐ ' : '') + g + `（${rows.length}）` }));
+        list.append(el('div', { className: 'items' }, ...rows.map((x) => el('button', { type: 'button', className: 'it', textContent: x.name, title: x.id, on: { click: () => pick(sel, x.id) } }))));
+      }
+      if (!shown) list.append(el('div', { className: 'none', textContent: t ? '找不到符合的項目' : '沒有可以加入的項目' }));
+    }
+    q.addEventListener('input', render);
+    const box = el('div', { className: 'box', on: { click: (e) => e.stopPropagation() } },
+      el('div', { className: 'head' }, el('b', { textContent: title }), el('button', { type: 'button', className: 'x', textContent: '✕', title: '關閉', on: { click: close } })),
+      el('div', { className: 'search' }, q),
+      list);
+    const back = el('div', { className: 'back', on: { click: close } }, box);
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    root.append(style, back);
+    document.documentElement.appendChild(host);
+    render();
+    if (!/iPhone|iPad|Android/i.test(navigator.userAgent)) q.focus();
+  }
+
+  // ── 在每個符合的選單後面加「🔎 分類」按鈕 ──
+  const BTN = 'data-pq-status-picker-btn';
+  function decorate() {
+    for (const sel of document.querySelectorAll('select[aria-label$="' + SUFFIX + '"]')) {
+      if (!isTarget(sel)) continue;
+      const next = sel.nextElementSibling;
+      if (next && next.hasAttribute(BTN)) continue;
+      const b = el('button', { type: 'button', className: 'xp-btn small', textContent: '🔎 分類', title: '依職業分類、可搜尋', on: { click: (e) => { e.preventDefault(); e.stopPropagation(); open(sel); } } });
+      b.setAttribute(BTN, '');
+      sel.after(b);
+    }
+  }
+  let pending = false;
+  const schedule = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; decorate(); }, 200); };
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  schedule();
+})();
+
+  }
+  if (store.get('statusPicker', true)) { try { runStatusPicker(); } catch (e) { /* 出錯不影響本腳本 */ } }
   const slotKeys = (g) => Array.from({ length: PER_GROUP }, (_, i) => g + (i + 1));
   const binding = (slot) => cfg.bindings[slot] || null;
 
@@ -11210,6 +11401,8 @@
 
         body.append(el('div', { class: 'sec', textContent: '⭐ 推薦腳本' }));
         body.append(check('めいこ「P文字冒險Q 互動優化」（快選好友、廣播過濾、HP／SP／負重 HUD、掛機快捷列…）', store.get('meiko', true), (v) => { store.set('meiko', v); st.message = '推薦腳本的開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(el('div', { class: 'sec', textContent: '🔎 技能條件選單' }));
+        body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(el('div', { class: 'note', textContent: '作者：めいこ（MIT 授權，原樣內建、未修改）。改變開關後請按「🔄 重新整理」。' }));
 
         body.append(el('div', { class: 'sec', textContent: '頁面' }));
