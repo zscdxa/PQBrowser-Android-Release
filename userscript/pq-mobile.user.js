@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.1.1
+// @version      0.1.2
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、環境檢測。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.1.1';
+  const VERSION = '0.1.2';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -504,7 +504,7 @@
       :host { all: initial; }
       * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
       .bubble { position: fixed; width: 52px; height: 52px; border-radius: 26px; background: rgba(30,60,160,.72); color: #fff; font-size: 26px;
-        display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); touch-action: none; user-select: none; -webkit-user-select: none; z-index: 2; }
+        display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); touch-action: none; user-select: none; -webkit-user-select: none; z-index: 4; }
       .bubble.alert { background: rgba(200,60,40,.85); }
       .panel { position: fixed; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); width: min(440px, calc(100vw - 16px));
         max-height: calc(100vh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -569,7 +569,7 @@
     addEventListener('resize', () => { if (bubble) placeBubble(); });
 
     function dragBubble() {
-      let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, id = null;
+      let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, id = null, dragEnd = 0;
       bubble.addEventListener('pointerdown', (e) => {
         id = e.pointerId; moved = false; sx = e.clientX; sy = e.clientY;
         ox = parseFloat(bubble.style.left); oy = parseFloat(bubble.style.top);
@@ -587,14 +587,16 @@
       const end = (e) => {
         if (e.pointerId !== id) return;
         id = null;
-        if (moved) { cfg.bubble = { x: parseFloat(bubble.style.left), y: parseFloat(bubble.style.top) }; save(); }
-        else toggle();
+        if (moved) { cfg.bubble = { x: parseFloat(bubble.style.left), y: parseFloat(bubble.style.top) }; save(); dragEnd = Date.now(); }
       };
       bubble.addEventListener('pointerup', end);
+      bubble.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (Date.now() - dragEnd > 400) toggle(); });
       bubble.addEventListener('pointercancel', (e) => { if (e.pointerId === id) id = null; });
     }
 
-    function toggle() { open = !open; panel.style.display = open ? 'block' : 'none'; render(); }
+    let openedAt = 0;
+    function toggle() { open = !open; if (open) openedAt = Date.now(); panel.style.display = open ? 'block' : 'none'; render(); }
+    const guarded = () => Date.now() - openedAt < 600;
 
     const el = (tag, props, ...kids) => {
       const e = document.createElement(tag);
@@ -606,8 +608,8 @@
       for (const k of kids) if (k != null) e.append(k);
       return e;
     };
-    const btn = (text, fn, extra) => el('button', Object.assign({ textContent: text, on: { click: (e) => { e.stopPropagation(); fn(); } } }, extra || {}));
-    const check = (text, value, fn) => el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: value, on: { change: (e) => fn(e.target.checked) } }), text);
+    const btn = (text, fn, extra) => el('button', Object.assign({ textContent: text, on: { click: (e) => { e.stopPropagation(); if (!guarded()) fn(); } } }, extra || {}));
+    const check = (text, value, fn) => el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: value, on: { change: (e) => { if (guarded()) { e.target.checked = !e.target.checked; return; } fn(e.target.checked); } } }), text);
 
     const screenName = { select: '選角畫面', game: '遊戲中', login: '登入畫面（請手動登入）', loading: '讀取中' };
 
@@ -638,7 +640,7 @@
       const kids = [];
       kids.push(el('div', { class: 'head' },
         el('div', { class: 'title', textContent: `${cfg.slot}｜${st.name || (b ? b.name : '未進入角色')}` }),
-        el('div', { class: 'x', textContent: '✕', on: { click: () => toggle() } })));
+        el('div', { class: 'x', textContent: '✕', on: { click: () => { if (!guarded()) toggle(); } } })));
       const body = el('div', { class: 'body' });
       body.append(el('div', { class: 'status', textContent: statusText() }));
       body.append(el('div', { class: 'row tabs' },
@@ -658,7 +660,7 @@
         const grid = el('div', { class: 'row' });
         for (const s of slotKeys(cfg.group)) {
           const sb = binding(s);
-          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); startSwitch(s); } } }, s, el('small', { textContent: sb ? sb.name : '（未固定）' }));
+          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (!guarded()) startSwitch(s); } } }, s, el('small', { textContent: sb ? sb.name : '（未固定）' }));
           grid.append(bt);
         }
         body.append(grid);
