@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.3.3
+// @version      0.4.0
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.3.3';
+  const VERSION = '0.4.0';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -9105,6 +9105,7 @@
         query: o.query || '', tabAll: !!o.tabAll, tab: o.tab || '' };
     },
     storageFilter(q) { return this.act(CRAFT, 'stFilter', { query: q }); },
+    storageTab(tab) { return this.act(CRAFT, 'stTab', { tab }); },
     storageCheck(side, key, name) { return this.act(CRAFT, 'stCheck', { side, key, name }); },
     storageQty(side, key, name, qty) { return this.act(CRAFT, 'stQty', { side, key, name, qty }); },
     storageRun(side, keys) { return this.act(CRAFT, 'stRun', { side, keys }); },
@@ -9732,6 +9733,951 @@
     return Object.assign(E, { run, requestStop() { stop = true; }, readStorage, readGuildStock, readFriends });
   }
 
+  // ───────── 🔨 自動精煉：用遊戲內建的「精煉到 +N」（和 Android 版、電腦版相同的流程與檢查） ─────────
+
+  const REFINE = (
+// MiniGameBrowser 批次自動精煉 v2：頁面操作（私人版與分享版共用）
+// 由 C# 每次呼叫一個動作：scan（唯讀）、select（點選裝備）、wear（穿上）、unequip（卸下）、refine（按一次精煉）、
+// toSet（設定遊戲「精煉到 +N」的一個選項）、toRun（按下「精煉到 +N」）。
+// 背包支援三種畫面：經典介面的表格、新介面（ui2）的「清單」與「格子」；物品資訊面板三者相同。
+// 每個動作都重新以「物品唯一編號（React key）＋完整名稱」定位，不保存任何舊的元素參考。
+// 不全域覆寫 window.confirm：只在 refine 點擊按鈕的那一瞬間暫時接手，只接受內容完全相符的那一個確認視窗，結束後立即還原。
+// 不讀 Cookie／Storage、不發網路請求、不常駐任何事件監聽或計時器。
+((op, a) => {
+  'use strict';
+  if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return { ok: false, error: '只能在 https://playpq.com/ 使用' };
+
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const txt = (el) => (el ? norm(el.textContent) : '');
+  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const fail = (error) => ({ ok: false, error });
+
+  // React 元件的 key（網站以物品 uid 作為背包列與物品資訊面板的 key）；只讀取
+  const fiberKey = (el, depth) => {
+    try {
+      const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$'));
+      let f = k ? el[k] : null;
+      for (let i = 0; f && i <= depth; i++, f = f.return) if (f.key != null) return String(f.key);
+    } catch (e) { /* ignore */ }
+    return null;
+  };
+
+  // 遊戲實際的物品 ID：網站在物品圖示元件的 props 放 itemId（只讀取）。
+  // 只看這一列（或這個面板）裡面的元件；找到不只一種 ID 就視為讀不到（null），不猜。
+  const itemIdIn = (root) => {
+    const ids = new Set();
+    try {
+      for (const el of [...root.querySelectorAll('*')].slice(0, 60)) {
+        const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$'));
+        let f = k ? el[k] : null;
+        for (let i = 0; f && i < 4; i++, f = f.return) {
+          if (typeof f.type === 'string' && f.stateNode && f.stateNode !== el && !root.contains(f.stateNode)) break;
+          const v = f.memoizedProps && f.memoizedProps.itemId;
+          if (typeof v === 'number' && Number.isInteger(v) && v > 0) ids.add(v);
+        }
+      }
+    } catch (e) { return null; }
+    return ids.size === 1 ? [...ids][0] : null;
+  };
+
+  // 物品資訊的屬性表格（<td>標籤</td><td>值</td>）：只讀「位置」「武器等級」
+  const detailOf = (root) => {
+    let position = null, weaponLevel = null;
+    for (const tr of root.querySelectorAll('table tr')) {
+      const cells = [...tr.children].filter((c) => c.tagName === 'TD');
+      if (cells.length !== 2) continue;
+      const label = txt(cells[0]), value = txt(cells[1]);
+      if (label === '位置' && position === null) position = value;
+      if (label === '武器等級' && weaponLevel === null && /^\d{1,2}$/.test(value)) weaponLevel = parseInt(value, 10);
+    }
+    return { position, weaponLevel };
+  };
+
+  const classify = (t) => {
+    if (/^一鍵精煉到安全值 \+\d+/.test(t)) return 'safe';
+    if (/^批次精煉到安全值（\d+ 件）$/.test(t)) return 'batch';
+    if (/^武器精[練煉]（技能/.test(t)) return 'skill';   // 遊戲用字「精練」；也接受「精煉」
+    if (/^請\S+精[煉練]$/.test(t)) return 'npc';
+    if (/^用\S+精煉（/.test(t)) return 'enriched';
+    return 'other';
+  };
+
+  // ── 背包列表：經典表格／新介面清單（role=listbox）／新介面格子（role=group），標籤都是「道具」 ──
+  function findBag() {
+    const found = [];
+    for (const t of document.querySelectorAll('table')) {
+      const h = txt(t.querySelector('thead'));
+      if (visible(t) && h.includes('名稱') && h.includes('數量') && h.includes('分類')) found.push({ layout: 'table', el: t });
+    }
+    for (const el of document.querySelectorAll('[role="listbox"][aria-label="道具"]')) if (visible(el)) found.push({ layout: 'list', el });
+    for (const el of document.querySelectorAll('[role="group"][aria-label="道具"]')) if (visible(el)) found.push({ layout: 'grid', el });
+    return found.length === 1 ? found[0] : found.length === 0 ? null : 'many';
+  }
+
+  function readTableRows(table) {
+    const heads = [...table.querySelectorAll('thead th')].map(txt);
+    const iName = heads.indexOf('名稱'), iQty = heads.indexOf('數量'), iCat = heads.indexOf('分類');
+    if (iName < 0 || iQty < 0 || iCat < 0) return { error: '背包表格欄位與預期不同' };
+    // 多選販售時第一欄是勾選框（th 也會多一欄），因此依表頭位置取值
+    const rows = [];
+    for (const tr of table.querySelectorAll('tbody > tr')) {
+      const cells = [...tr.children];
+      if (cells.length !== heads.length) continue;               // 「沒有符合條件的物品」等合併列
+      const nameCell = cells[iName];
+      const btn = nameCell.querySelector('button');
+      if (!btn) continue;
+      const category = txt(cells[iCat]);
+      const key = fiberKey(tr, 0);
+      if (category === '裝備' && key == null) return { error: '無法讀取裝備的唯一編號，為避免選錯裝備已停止' };
+      rows.push({
+        key: key ?? '',
+        text: txt(btn),
+        equipped: !!nameCell.querySelector('span[title="裝備中"]'),
+        locked: !!nameCell.querySelector('[aria-label="已上鎖"]'),
+        category,
+        qty: parseInt(txt(cells[iQty]), 10) || 0,
+        selected: tr.getAttribute('aria-selected') === 'true',
+        itemId: itemIdIn(tr),
+        el: tr,
+        btn,
+      });
+    }
+    return { rows };
+  }
+
+  // 新介面：每一格／每一列的 React key 就是物品唯一編號；畫面不顯示分類（category 回傳空字串）
+  function readUi2Rows(bag) {
+    const items = bag.layout === 'list'
+      ? [...bag.el.children].filter((e) => e.getAttribute('role') === 'option')
+      : [...bag.el.children].filter((e) => e.tagName === 'BUTTON');
+    const rows = [];
+    for (const el of items) {
+      const key = fiberKey(el, 0);
+      if (key == null) return { error: '無法讀取物品的唯一編號，為避免選錯裝備已停止' };
+      let text = '', qty = 1;
+      if (bag.layout === 'grid') {
+        const names = el.querySelectorAll('.sr-only');
+        if (names.length !== 1) return { error: '背包格子的內容與預期不同' };
+        text = txt(names[0]);
+        const q = [...el.querySelectorAll('span.pointer-events-none')].map(txt).find((t) => /^\d+$/.test(t));
+        if (q) qty = parseInt(q, 10);
+      } else {
+        const nameSpan = el.querySelector('span.truncate');
+        if (!nameSpan) return { error: '背包清單的內容與預期不同' };
+        text = norm([...nameSpan.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(''));
+        const q = [...el.querySelectorAll('span')].map(txt).map((t) => /^×(\d+)$/.exec(t)).find(Boolean);
+        if (q) qty = parseInt(q[1], 10);
+      }
+      if (!text) return { error: '無法讀取物品名稱' };
+      rows.push({
+        key,
+        text,
+        equipped: !!el.querySelector('[title="裝備中"]'),
+        locked: !!el.querySelector('[aria-label="已上鎖"],[title="已上鎖"]'),
+        category: '',
+        qty,
+        selected: el.getAttribute('aria-selected') === 'true',
+        itemId: itemIdIn(el),
+        el,
+        btn: el,
+      });
+    }
+    return { rows };
+  }
+
+  function panelRoot() {
+    const legends = [...document.querySelectorAll('.legend')].filter((l) => visible(l) && /^物品資訊/.test(txt(l)));
+    return legends.length === 1 ? legends[0].parentElement : legends.length === 0 ? null : 'many';
+  }
+
+  // 遊戲內建的「精煉到 +N」（伺服器一次做完）：只讀這一個區塊裡的控制項，以文字辨認，不用索引
+  function readTo(root) {
+    const regs = [...root.querySelectorAll('[role="region"][aria-label="精煉到指定等級"]')];
+    if (regs.length === 0) return null;
+    if (regs.length > 1) return { error: '畫面上有多個「精煉到 +N」區塊' };
+    const r = regs[0];
+    const sels = [...r.querySelectorAll('select[aria-label="目標精煉值"]')];
+    if (sels.length !== 1) return { error: '「精煉到 +N」的目標選單與預期不同' };
+    const sel = sels[0];
+    const labels = [...r.querySelectorAll('label')];
+    const ctl = (re, type) => {
+      const hit = labels.filter((l) => re.test(txt(l))).map((l) => l.querySelector('input[type="' + type + '"]')).filter(Boolean);
+      return hit.length === 1 ? { el: hit[0], checked: !!hit[0].checked, disabled: !!hit[0].disabled, label: txt(hit[0].closest('label')).slice(0, 120) } : hit.length ? 'many' : null;
+    };
+    const one = ctl(/^只有這一件$/, 'radio'), same = ctl(/^背包裡同一種的全部/, 'radio');
+    const worn = ctl(/^穿在身上的 \d+ 件也一起$/, 'checkbox'), safe = ctl(/^只精煉到安全等級（\+\d+/, 'checkbox');
+    const enriched = ctl(/^超過安全值的那幾級用/, 'checkbox'), hd = ctl(/^\+\d+ 以上的那幾級用/, 'checkbox'), stop = ctl(/^有一件損壞就停$/, 'checkbox');
+    if ([one, same, worn, safe, enriched, hd, stop].includes('many')) return { error: '「精煉到 +N」的選項與預期不同' };
+    const btns = [...r.querySelectorAll('button')].filter((b) => /^精煉到 \+\d+（\d+ 件）$/.test(txt(b)));
+    if (btns.length > 1) return { error: '「精煉到 +N」按鈕不只一個' };
+    const spans = [...r.querySelectorAll('span')].map(txt);
+    const status = [...r.querySelectorAll('[role="status"]')].map(txt).join(' / ');
+    const safeM = safe ? /^只精煉到安全等級（\+(\d+)/.exec(safe.label) : null;
+    return {
+      busy: !!sel.disabled,
+      target: +sel.value || 0,
+      options: [...sel.options].map((o) => +o.value).filter((n) => n > 0),
+      scope: one && same ? (same.checked ? 'same' : one.checked ? 'one' : null) : 'one',
+      hasScope: !!(one && same),
+      worn, safe, enriched, hd, stop,
+      safeValue: safeM ? +safeM[1] : null,
+      preview: (spans.find((t) => t.startsWith('預覽：')) || '').slice(0, 300),
+      cost: (spans.find((t) => /^(最多|平均)會用掉：/.test(t)) || '').slice(0, 300),
+      button: btns[0] ? { text: txt(btns[0]), disabled: !!btns[0].disabled, el: btns[0] } : null,
+      status: status.slice(0, 300),
+      selEl: sel, oneEl: one && one.el, sameEl: same && same.el,
+    };
+  }
+
+  function readPanel() {
+    const root = panelRoot();
+    if (root === null) return { panel: null };
+    if (root === 'many') return { error: '畫面上有多個物品資訊面板，請只保留一個背包視窗' };
+    const titleEl = [...root.querySelectorAll('.font-bold')].find((e) => !e.closest('.xp-sunken'));
+    const buttons = [...root.querySelectorAll('button')];
+    const exact = (t) => buttons.filter((b) => txt(b) === t);
+    const block = [...root.querySelectorAll('.xp-sunken')].find((b) => /^精煉 \+\d+ → \+\d+$/.test(txt(b.firstElementChild)));
+    let blockInfo = null;
+    if (block) {
+      const m = /^精煉 \+(\d+) → \+(\d+)$/.exec(txt(block.firstElementChild));
+      const lines = [], btns = [];
+      for (const c of block.children) {
+        if (c.tagName === 'BUTTON') btns.push({ kind: classify(txt(c)), text: txt(c), disabled: !!c.disabled, el: c });
+        else if (txt(c)) lines.push(txt(c));
+      }
+      blockInfo = { from: +m[1], to: +m[2], lines, buttons: btns };
+    }
+    const messages = [...root.querySelectorAll('p')].map(txt).filter((t) => /精煉/.test(t) && t.length < 120);
+    const wears = exact('裝備'), unequips = exact('卸下');
+    if (wears.length > 1 || unequips.length > 1) return { error: '物品資訊中的「裝備／卸下」按鈕與預期不同' };
+    const wear = wears[0] || null;
+    const detail = detailOf(root);
+    const to = readTo(root);
+    if (to && to.error) return { error: to.error };
+    return {
+      panel: {
+        key: fiberKey(root, 3),
+        title: txt(titleEl),
+        lockPressed: buttons.some((b) => txt(b) === '🔓 解鎖'),
+        carded: txt(root).includes('已鑲嵌：'),
+        hasWear: !!wear,
+        wearDisabled: !!(wear && wear.disabled),
+        hasUnequip: unequips.length > 0,
+        message: messages.join(' / ') || null,
+        block: blockInfo,
+        wearEl: wear,
+        unequipEl: unequips[0] || null,
+        position: detail.position,
+        weaponLevel: detail.weaponLevel,
+        to,
+      },
+    };
+  }
+
+  function resultLog() {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n, count = 0, last = '';
+    while ((n = w.nextNode())) {
+      const t = n.nodeValue;
+      if (t && (t.startsWith('精煉成功！') || t.startsWith('精煉失敗……'))) { count++; last = norm(t).slice(0, 80); }
+    }
+    return count + '|' + last;
+  }
+
+  function scan() {
+    const bag = findBag();
+    if (bag === 'many') return fail('畫面上有多個背包列表，請只保留一個背包視窗');
+    if (!bag) return fail('請先打開背包（道具）畫面');
+    // 多選販售時點物品是「勾選販售」而不是查看資訊，必須先結束
+    if ([...document.querySelectorAll('button[aria-pressed="true"]')].some((b) => visible(b) && txt(b) === '結束多選')) return fail('請先結束背包的「多選販售」');
+    const tl = [...document.querySelectorAll('[role="tablist"]')].find((t) => {
+      const names = [...t.querySelectorAll('[role="tab"]')].map(txt);
+      return visible(t) && names.includes('全部') && names.includes('裝備') && names.includes('材料');
+    });
+    if (!tl) return fail('找不到背包的分類分頁');
+    const cur = [...tl.querySelectorAll('[role="tab"]')].find((b) => b.getAttribute('aria-selected') === 'true');
+    const search = [...document.querySelectorAll('input[placeholder="搜尋物品名稱"]')].find(visible);
+    const r = bag.layout === 'table' ? readTableRows(bag.el) : readUi2Rows(bag);
+    if (r.error) return fail(r.error);
+    const p = readPanel();
+    if (p.error) return fail(p.error);
+    return { ok: true, layout: bag.layout, rows: r.rows, panel: p.panel, tabOk: !!cur && (txt(cur) === '全部' || txt(cur) === '裝備'), searchText: search ? search.value : '', resultLog: resultLog() };
+  }
+
+  const pubCtl = (c) => c && { checked: c.checked, disabled: c.disabled, label: c.label };
+  const publicTo = (t) => ({ busy: t.busy, target: t.target, options: t.options, scope: t.scope, hasScope: t.hasScope,
+    worn: pubCtl(t.worn), safe: pubCtl(t.safe), enriched: pubCtl(t.enriched), hd: pubCtl(t.hd), stop: pubCtl(t.stop), safeValue: t.safeValue,
+    preview: t.preview, cost: t.cost, button: t.button && { text: t.button.text, disabled: t.button.disabled }, status: t.status });
+
+  // 對外回傳時移除 DOM 參考
+  const publicState = (s) => !s.ok ? s : ({
+    ok: true, error: null, layout: s.layout, tabOk: s.tabOk, searchText: s.searchText, resultLog: s.resultLog,
+    rows: s.rows.map(({ el, btn, ...x }) => x),
+    panel: s.panel && { ...s.panel, wearEl: undefined, unequipEl: undefined, block: s.panel.block && { ...s.panel.block, buttons: s.panel.block.buttons.map(({ el, ...b }) => b) },
+      to: s.panel.to && publicTo(s.panel.to) },
+  });
+
+  /** 確認物品資訊面板顯示的是指定那一件（唯一編號＋完整名稱），否則不動作。 */
+  function verifySelected(s, key, expectedText) {
+    const row = s.rows.find((r) => r.key === key);
+    if (!row) return '背包中找不到這件裝備';
+    if (row.text !== expectedText) return `裝備名稱已改變（${row.text}）`;
+    if (!row.selected || !s.panel) return '物品資訊沒有顯示這件裝備';
+    if (s.panel.title !== expectedText) return '物品資訊顯示的不是這件裝備';
+    if (s.panel.key != null && s.panel.key !== key) return '物品資訊的唯一編號不符';
+    return null;
+  }
+
+  const s = scan();
+  if (op === 'scan') return publicState(s);
+  if (!s.ok) return s;
+
+  if (op === 'select') {
+    const row = s.rows.find((r) => r.key === String(a.key));
+    if (!row) return fail('背包中找不到這件裝備');
+    row.btn.click();
+    return { ok: true };
+  }
+
+  if (op === 'wear') {
+    const bad = verifySelected(s, String(a.key), String(a.expectedText));
+    if (bad) return fail(bad + '，已停止');
+    const btn = s.panel.wearEl;
+    if (!btn || btn.disabled) return fail('找不到可以按的「裝備」按鈕');
+    btn.click();
+    return { ok: true };
+  }
+
+  if (op === 'unequip') {
+    const bad = verifySelected(s, String(a.key), String(a.expectedText));
+    if (bad) return fail(bad + '，已停止');
+    const btn = s.panel.unequipEl;
+    if (!btn || btn.disabled) return fail('找不到可以按的「卸下」按鈕');
+    btn.click();
+    return { ok: true };
+  }
+
+  if (op === 'refine') {
+    const bad = verifySelected(s, String(a.key), String(a.expectedText));
+    if (bad) return fail(bad + '，已停止');
+    const block = s.panel.block;
+    const matches = block ? block.buttons.filter((b) => b.kind === a.kind) : [];
+    if (matches.length !== 1) return fail('找不到唯一的精煉按鈕，已停止');
+    const btn = matches[0].el;
+    if (btn.disabled) return fail('精煉按鈕目前無法按下');
+    if (a.buttonText != null && matches[0].text !== String(a.buttonText)) return fail('精煉按鈕的文字已改變，已停止');
+    const reject = Array.isArray(a.reject) ? a.reject.map(String) : [];
+    const esc = String(a.material).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const materialRe = new RegExp('(^|[\\s、，])' + esc + ' ×\\d');
+    const original = window.confirm;
+    let asked = false, accepted = false, message = '', why = null;
+    window.confirm = function (m) {
+      if (asked) return false;                         // 同一次點擊只處理第一個確認視窗
+      asked = true;
+      message = String(m);
+      const hit = reject.find((x) => x && message.includes(x));
+      why = message.split('\n')[0] !== a.firstLine ? 'firstLine'
+        : !materialRe.test(message) ? 'material'
+        : a.requireSure && !message.includes('一定成功') ? 'sure'
+        : hit != null ? hit : null;
+      accepted = why === null;
+      return accepted;
+    };
+    try { btn.click(); } finally { window.confirm = original; }
+    return { ok: true, asked, accepted, why, message: message.split('\n')[0].slice(0, 120) };
+  }
+
+  // 「精煉到 +N」：一次只改一個選項（遊戲每改一次會重新畫面），由呼叫端重新讀取確認
+  if (op === 'toSet') {
+    const bad = verifySelected(s, String(a.key), String(a.expectedText));
+    if (bad) return fail(bad + '，已停止');
+    const t = s.panel.to;
+    if (!t) return fail('物品資訊中沒有「精煉到 +N」');
+    if (t.busy) return fail('「精煉到 +N」正在執行中');
+    const f = String(a.field);
+    if (f === 'target') {
+      const v = Number(a.value);
+      if (!Number.isInteger(v) || !t.options.includes(v)) return fail('目標選單中沒有 +' + a.value);
+      if (t.target === v) return { ok: true, changed: false };
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(t.selEl, String(v));
+      t.selEl.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, changed: true };
+    }
+    if (f === 'scope') {
+      const want = String(a.value);
+      if (want !== 'one' && want !== 'same') return fail('範圍不正確');
+      if (t.scope === want) return { ok: true, changed: false };
+      const el = want === 'same' ? t.sameEl : t.oneEl;
+      if (!el || el.disabled) return fail('找不到「' + (want === 'same' ? '背包裡同一種的全部' : '只有這一件') + '」選項');
+      el.click();
+      return { ok: true, changed: true };
+    }
+    if (['worn', 'safe', 'enriched', 'hd', 'stop'].includes(f)) {
+      const c = t[f];
+      const want = a.value === true;
+      if (!c) return want ? fail('畫面沒有這個選項') : { ok: true, changed: false };
+      if (c.checked === want) return { ok: true, changed: false };
+      if (c.disabled) return fail('選項目前無法變更');
+      c.el.click();
+      return { ok: true, changed: true };
+    }
+    return fail('不支援的選項');
+  }
+
+  if (op === 'toRun') {
+    const bad = verifySelected(s, String(a.key), String(a.expectedText));
+    if (bad) return fail(bad + '，已停止');
+    const t = s.panel.to;
+    if (!t || !t.button) return fail('物品資訊中沒有「精煉到 +N」按鈕');
+    if (t.busy) return fail('「精煉到 +N」正在執行中');
+    if (t.button.text !== String(a.buttonText)) return fail('「精煉到 +N」按鈕的文字已改變（' + t.button.text + '），已停止');
+    if (t.button.disabled) return fail('「精煉到 +N」按鈕目前無法按下（材料或 Zeny 不足？）');
+    const must = Array.isArray(a.mustInclude) ? a.mustInclude.map(String) : [];
+    const forbid = Array.isArray(a.mustExclude) ? a.mustExclude.map(String) : [];
+    const original = window.confirm;
+    let asked = false, accepted = false, message = '', why = null;
+    window.confirm = function (m) {
+      if (asked) return false;
+      asked = true;
+      message = String(m);
+      const miss = must.find((x) => x && !message.includes(x));
+      const bad2 = forbid.find((x) => x && message.includes(x));
+      why = !message.split('\n')[0].startsWith(String(a.firstLine)) ? 'firstLine'
+        : a.requireSure && !message.includes('每一次都一定成功') ? 'sure'
+        : miss != null ? 'missing:' + miss
+        : bad2 != null ? 'unexpected:' + bad2 : null;
+      accepted = why === null;
+      return accepted;
+    };
+    try { t.button.el.click(); } finally { window.confirm = original; }
+    return { ok: true, asked, accepted, why, message: message.split('\n')[0].slice(0, 160) };
+  }
+
+  return fail('未知的操作');
+})
+);
+  const RT = (() => {
+    const WS = /[ \t\n\x0B\f\r]+/g;
+    const KNOWN_MATERIALS = ['強化武器金屬-級數一', '強化武器金屬-級數二', '濃縮神之金屬', '濃縮鋁', '神之金屬', '鋁'];
+    const normalize = (s) => String(s == null ? '' : s).replace(WS, ' ').trim();
+    const PLUS = /^\+(\d{1,2}) (.+)$/, SLOT = /^(.+) \[\d\]$/;
+    function parseDisplay(text) {
+      let t = normalize(text);
+      if (t.startsWith('[E] ')) t = t.slice(4);
+      let plus = 0;
+      const m = PLUS.exec(t);
+      if (m) { plus = +m[1]; t = m[2]; }
+      return { plus, name: t, broken: t.endsWith('（損壞）'), unidentified: t.includes('（未鑑定）') };
+    }
+    const normalizeInputName = (input) => { const t = normalize(input); const m = PLUS.exec(t); return m ? m[2] : t; };
+    const nameEquals = (display, input) => parseDisplay(display).name === input;
+    function validateInputName(name) {
+      if (!name) return '請輸入或從清單選擇完整的裝備名稱';
+      if (name.length > 60) return '裝備名稱過長';
+      if (/[\u0000-\u001f\u007f-\u009f<>]/.test(name)) return '裝備名稱格式不正確';
+      return null;
+    }
+    function slotVariantsOf(input, names) {
+      if (input.includes('[')) return [];
+      return [...new Set(names.filter((n) => { const m = SLOT.exec(n); return m && m[1] === input; }))].sort();
+    }
+    function parseBlock(block, msg) {
+      const all = normalize([...((block && block.lines) || []), ...((block && block.buttons) || []).map((b) => b.text), msg || ''].join(' '));
+      return { needTown: all.includes('精煉要在有精煉服務的城鎮進行'), materialUnavailable: all.includes('目前尚未開放取得'),
+        notRefinable: all.includes('這件裝備不能精煉'), lockedMessage: all.includes('已上鎖的裝備不能精煉') };
+    }
+    const TO_BTN = /^精煉到 \+(\d+)（(\d+) 件）$/;
+    const parseToButton = (text) => { const m = TO_BTN.exec(normalize(text)); return m ? [+m[1], +m[2]] : null; };
+    function parseCost(text) {
+      let t = normalize(text);
+      const i = t.indexOf('：'); if (i >= 0) t = t.slice(i + 1);
+      const re = /([^、（：]+?) (?:×([\d,]+)|([\d,]+(?:\.\d+)?) 個)（持有 ([\d,]+)）/g;
+      const out = []; let m;
+      while ((m = re.exec(t))) {
+        const q = parseFloat((m[2] || m[3]).replace(/,/g, ''));
+        const name = m[1].trim().replace(/^、+/, '');
+        if (!name.endsWith('Zeny')) out.push({ name, need: Math.ceil(q - 1e-9), held: +m[4].replace(/,/g, '') });
+      }
+      return out;
+    }
+    const toFirstLine = (target, name, count) => `精煉到 +${target}：${name} ${count} 件（`;
+    return { KNOWN_MATERIALS, normalize, parseDisplay, normalizeInputName, nameEquals, validateInputName, slotVariantsOf, parseBlock, parseToButton, parseCost, toFirstLine };
+  })();
+
+  function refineValidate(o) {
+    const bad = RT.validateInputName(RT.normalizeInputName(o.equipName));
+    if (bad) return bad;
+    if (!(Number.isInteger(o.targetPlus) && o.targetPlus >= 1 && o.targetPlus <= 10)) return '目標精煉值需為 +1～+10（遊戲「精煉到 +N」最高 +10）';
+    if (o.onlySafe && (o.enriched || o.hd)) return '濃縮／高濃縮只用在超過安全值的精煉，請取消「只精煉到安全值」或取消濃縮選項';
+    if (!(o.storageMax >= 1 && o.storageMax <= 100)) return '一次從倉庫領取的件數要在 1～100 之間';
+    if (!(o.refillBatch >= 1 && o.refillBatch <= 1000)) return '每次補充的材料數量要在 1～1000 之間';
+    return null;
+  }
+
+  /** 背包精煉操作（refine_ops.js；每次呼叫一個動作）。 */
+  const refPage = {
+    call(op, args) { let r; try { r = REFINE(op, args || {}); } catch (e) { r = null; } return r && typeof r === 'object' ? r : null; },
+    scan() {
+      const o = this.call('scan');
+      if (!o) return { ok: false, error: '頁面已切換或無法讀取' };
+      if (o.ok !== true) return { ok: false, error: o.error || '無法讀取背包' };
+      const rows = (o.rows || []).map((r) => ({ key: String(r.key || ''), text: String(r.text || ''), equipped: !!r.equipped, locked: !!r.locked,
+        category: String(r.category || ''), qty: +r.qty || 0, selected: !!r.selected }));
+      return { ok: true, tabOk: !!o.tabOk, searchText: o.searchText || '', rows, panel: o.panel || null, row(k) { return this.rows.find((r) => r.key === k) || null; } };
+    },
+    act(op, args) {
+      const o = this.call(op, args);
+      if (!o) return { ok: false, error: '頁面已切換或無法執行' };
+      return { ok: o.ok === true, error: o.error || null, asked: !!o.asked, accepted: !!o.accepted, message: o.message || '', why: o.why || null };
+    },
+    select(key) { return this.act('select', { key }); },
+    toSet(key, text, field, value) { return this.act('toSet', { key, expectedText: text, field, value }); },
+    toRun(key, text, buttonText, firstLine, requireSure, mustInclude, mustExclude) {
+      return this.act('toRun', { key, expectedText: text, buttonText, firstLine, requireSure, mustInclude: mustInclude || [], mustExclude: mustExclude || [] });
+    },
+  };
+
+  function makeRefineEngine(log, publish) {
+    const POLL = 150, GAP = 250, SELECT = 5000, START = 8000, RUN = 180000, MAX_PRESSES = 40, MAX_CYCLES = 500;
+    const EQUIPMENT_TABS = ['武器', '盾牌', '頭飾', '鎧甲', '披肩', '鞋子'];
+    const isEquipRow = (r) => r.category === '裝備' || r.category === '';
+    const looksLikeEquipment = (r) => r.category === '裝備' || (r.category === '' && r.qty <= 1 && !RT.KNOWN_MATERIALS.includes(RT.parseDisplay(r.text).name));
+    const panelShows = (s, row) => !!s.panel && row.selected && s.panel.title === row.text && (s.panel.key == null || s.panel.key === row.key);
+    const plusOf = (r) => RT.parseDisplay(r.text).plus;
+    function candidates(st, name) {
+      return st.rows.filter((r) => { const p = RT.parseDisplay(r.text); return isEquipRow(r) && p.name === name && !r.locked && !r.equipped && !p.broken && !p.unidentified; });
+    }
+    const E = { running: false, stats: null };
+    let stop = false, opt = null, name = '', knownSafe = null, layout = 'classic';
+    const seen = new Set();
+    const pub = () => publish(E.stats);
+    const limit = () => opt.onlySafe && knownSafe != null ? Math.min(opt.targetPlus, knownSafe) : opt.targetPlus;
+
+    async function scanChecked() {
+      const st = refPage.scan();
+      if (!st.ok) throw new Abort(st.error || '無法讀取背包，已停止');
+      if (!st.tabOk) throw new Abort('請把背包分頁切到「全部」或「裝備」');
+      if (st.searchText) throw new Abort('請先清空背包的搜尋框');
+      return st;
+    }
+    async function waitFor(timeout, pred) {
+      for (let waited = 0; ; waited += POLL) {
+        const st = refPage.scan();
+        if (st.ok && pred(st)) return st;
+        if (waited >= timeout) return null;
+        await sleep(POLL);
+      }
+    }
+
+    async function runCore() {
+      const bad = refineValidate(opt);
+      if (bad) return bad;
+      name = RT.normalizeInputName(opt.equipName);
+      log(`目標 +${opt.targetPlus}` + (opt.onlySafe ? '（只到安全值）' : '（超過安全值' + (opt.hd ? '，+高濃縮' : '') + (opt.enriched ? '，+濃縮' : '') + (opt.stopOnBreak ? '，有一件損壞就停' : '') + '）') + '；使用遊戲的「精煉到 +N」');
+      if (opt.fromStorage) await withdrawEquipment(); else await backToBag();
+      const st = await scanChecked();
+      const equipRows = st.rows.filter(isEquipRow);
+      if (!equipRows.some((r) => RT.nameEquals(r.text, name))) {
+        const v = RT.slotVariantsOf(name, equipRows.map((r) => RT.parseDisplay(r.text).name));
+        return v.length ? `背包中的實際名稱含插槽數（${v.join('、')}），請從清單選擇完整名稱` : `背包中找不到名稱完全相同的【${name}】`;
+      }
+      const worn = equipRows.filter((r) => r.equipped && RT.nameEquals(r.text, name)).length;
+      const locked = equipRows.filter((r) => r.locked && RT.nameEquals(r.text, name)).length;
+      if (worn) log(`穿在身上的 ${worn} 件不處理（只精煉背包裡的）`);
+      if (locked) log(`已上鎖的 ${locked} 件不處理`);
+      if (!candidates(st, name).length) return `沒有可以精煉的【${name}】（都穿在身上、已上鎖、損壞或未鑑定）`;
+      let r = await refinePhase();
+      if (r) return r;
+      if (!(opt.fromStorage && opt.storeBack)) {
+        if (opt.fromStorage) log('提示：同時勾選「精煉完成的存回倉庫」，才會一批一批繼續從倉庫領取精煉');
+        return finishSummary();
+      }
+      for (let cycle = 2; ; cycle++) {
+        if (stop) return '使用者停止';
+        if (cycle > MAX_CYCLES) return finishSummary() + `；已連續處理 ${MAX_CYCLES} 批，先停止`;
+        await storeFinished();
+        if (stop) return '使用者停止';
+        if ((await withdrawEquipment()) === 0) return finishSummary() + `；倉庫裡已沒有要精煉的【${name}】`;
+        log(`── 第 ${cycle} 批 ──`);
+        const mark = E.stats.raised + E.stats.destroyed;
+        r = await refinePhase();
+        if (r) return r;
+        if (E.stats.raised + E.stats.destroyed === mark) return finishSummary() + '；這一批沒有任何精煉進展，停止循環（避免重複領取同樣的裝備）';
+      }
+    }
+
+    function finishSummary() {
+      const parts = [`按了 ${E.stats.presses} 次「精煉到 +N」`, `${E.stats.reached} 件次到達 +${limit()}`];
+      if (opt.onlySafe && knownSafe != null && opt.targetPlus > knownSafe) parts.push(`只到安全值 +${knownSafe}`);
+      parts.push(`損壞 ${E.stats.destroyed} 件`);
+      return '完成：' + parts.join('；');
+    }
+
+    async function refinePhase() {
+      let presses = 0, zero = 0;
+      for (;;) {
+        if (stop) return '使用者停止';
+        const st = await scanChecked();
+        const cands = candidates(st, name);
+        cands.forEach((c) => seen.add(c.key));
+        E.stats.found = seen.size;
+        const below = cands.filter((c) => plusOf(c) < limit());
+        pub();
+        if (!below.length) { log(`背包裡的【${name}】都已到 +${limit()}`); return null; }
+        if (++presses > MAX_PRESSES) throw new Abort(`已經按了 ${MAX_PRESSES} 次還沒做完，先停止`);
+        const anchor = below.slice().sort((a, b) => plusOf(a) - plusOf(b) || st.rows.indexOf(a) - st.rows.indexOf(b))[0];
+        const { row, to } = await selectAndRead(anchor);
+        if (to.safeValue != null && knownSafe !== to.safeValue) { knownSafe = to.safeValue; log(`安全值：+${knownSafe}`); }
+        if (plusOf(row) >= limit()) continue;
+        const cur = await configure(row, to);
+        const btn = RT.parseToButton(cur.button && cur.button.text);
+        if (!btn) throw new Abort(`讀不到「精煉到 +N」按鈕（${(cur.button && cur.button.text) || '沒有按鈕'}），已停止`);
+        const [lv, n] = btn;
+        if (lv !== limit()) throw new Abort(`「精煉到 +N」按鈕是 +${lv}，與預期的 +${limit()} 不同，已停止`);
+        const expected = candidates(await scanChecked(), name).filter((c) => plusOf(c) < lv);
+        if (n === 0) { if (++zero > 2) throw new Abort('遊戲顯示沒有要精煉的（0 件），已停止'); continue; }
+        if (n > expected.length) throw new Abort(`遊戲要精煉 ${n} 件，比背包中名稱完全相同、未上鎖、沒穿在身上的 ${expected.length} 件還多（可能有看不出差異的同種裝備），為避免精煉到別的裝備已停止`);
+        if (n < expected.length) log(`遊戲這次處理 ${n} 件（另 ${expected.length - n} 件和這一件不完全相同，例如卡片不同，或這隻角色穿不上不能超過安全值）`);
+        if (await refillFor(cur)) continue;
+        if (cur.button.disabled) throw new Abort(`「${cur.button.text}」目前無法按下（材料或 Zeny 不足），已停止`);
+        const risky = lv > (knownSafe == null ? lv : knownSafe);
+        const before = await scanChecked();
+        const beforeMap = new Map(before.rows.map((r) => [r.key, r]));
+        const targets = new Set(expected.map((c) => c.key));
+        log(`精煉到 +${lv}：【${name}】${n} 件` + (cur.cost ? `（${cur.cost}）` : '') + (risky ? '⚠ 超過安全值，失敗會損壞' : ''));
+        await sleep(GAP);
+        const must = [];
+        if (risky && opt.hd) must.push('高濃縮');
+        if (risky && opt.stopOnBreak && !opt.hd) must.push('有一件損壞就停止');
+        const res = refPage.toRun(row.key, row.text, cur.button.text, RT.toFirstLine(cur.target, RT.parseDisplay(row.text).name, n), !risky, must, risky ? [] : ['超過安全值']);
+        if (!res.ok) throw new Abort(res.error || '按下「精煉到 +N」失敗，已停止');
+        if (!res.asked) throw new Abort('按下後沒有出現確認視窗，畫面可能已改變，已停止');
+        if (!res.accepted) throw new Abort(`確認視窗內容與預期不符，已取消並停止（${res.message}）`);
+        E.stats.presses++;
+        E.stats.waiting = true; pub();
+        const after = await waitDone(beforeMap);
+        E.stats.waiting = false;
+        const v = verify(beforeMap, after, targets);
+        pub();
+        if (v.destroyed > 0 && opt.stopOnBreak) return `有裝備損壞（${v.destroyed} 件），依設定停止`;
+        if (v.raised === 0 && v.destroyed === 0) throw new Abort('按下「精煉到 +N」後背包沒有任何變化（材料或 Zeny 用完？），已停止');
+      }
+    }
+
+    async function selectAndRead(anchor) {
+      let st = await scanChecked();
+      let row = st.row(anchor.key);
+      if (!row) throw new Abort(`背包中已找不到【${anchor.text}】，已停止`);
+      if (!panelShows(st, row)) {
+        await sleep(GAP);
+        const r = refPage.select(row.key);
+        if (!r.ok) throw new Abort(r.error || '無法點選裝備，已停止');
+        st = await waitFor(SELECT, (s) => { const x = s.row(anchor.key); return !!x && panelShows(s, x); });
+        if (!st) throw new Abort(`點選【${anchor.text}】後物品資訊沒有顯示這一件，已停止`);
+        row = st.row(anchor.key);
+      }
+      if (!RT.nameEquals(row.text, name)) throw new Abort(`裝備名稱與指定的【${name}】不一致（${row.text}），已停止`);
+      const panel = st.panel, to = panel.to;
+      if (!to) {
+        const info = RT.parseBlock(panel.block, panel.message);
+        throw new Abort(info.needTown || String(panel.message || '').includes('城鎮') ? '要在有精煉服務的城鎮才能用「精煉到 +N」，已停止'
+          : info.materialUnavailable ? '畫面顯示精煉材料目前尚未開放取得，已停止'
+          : info.notRefinable ? `【${name}】不能精煉`
+          : panel.lockPressed || info.lockedMessage ? `【${row.text}】已上鎖`
+          : '物品資訊中沒有「精煉到 +N」（不在精煉城鎮、這種裝備不能精煉，或遊戲畫面已改版），已停止');
+      }
+      return { row, to };
+    }
+
+    async function configure(row, first) {
+      let to = first;
+      async function set(field, value, done) {
+        if (done(to)) return;
+        await sleep(GAP);
+        const r = refPage.toSet(row.key, row.text, field, value);
+        if (!r.ok) throw new Abort(`設定「精煉到 +N」失敗：${r.error}`);
+        let s = await waitFor(SELECT, (x) => !!(x.panel && x.panel.to && done(x.panel.to)));
+        if (!s) throw new Abort('設定「精煉到 +N」後畫面沒有變成預期的樣子，已停止');
+        await sleep(GAP);   // 等遊戲重新畫完（新出現的選項），再讀一次
+        s = await waitFor(SELECT, (x) => !!(x.panel && x.panel.to && done(x.panel.to)));
+        if (!s) throw new Abort('設定「精煉到 +N」後畫面沒有變成預期的樣子，已停止');
+        to = s.panel.to;
+      }
+      const ck = (c) => !!(c && c.checked);
+      if (!to.options.includes(opt.targetPlus)) throw new Abort(`目標選單沒有 +${opt.targetPlus}，已停止`);
+      await set('target', opt.targetPlus, (t) => t.target === opt.targetPlus);
+      if (to.hasScope) await set('scope', 'same', (t) => t.scope === 'same');
+      if (to.worn) await set('worn', false, (t) => !ck(t.worn));
+      if (to.safe) await set('safe', opt.onlySafe, (t) => ck(t.safe) === opt.onlySafe);
+      if (to.safeValue != null) knownSafe = to.safeValue;
+      if (to.safe && !opt.onlySafe) {
+        if (opt.enriched) { if (!to.enriched) throw new Abort('勾選了「濃縮礦石」，但遊戲沒有提供（背包沒有濃縮礦石？），已停止'); await set('enriched', true, (t) => ck(t.enriched)); }
+        else if (to.enriched) await set('enriched', false, (t) => !ck(t.enriched));
+        if (opt.hd) { if (!to.hd) throw new Abort('勾選了「高濃縮」，但遊戲沒有提供（背包沒有高濃縮礦石，或目標沒超過可用等級？），已停止'); await set('hd', true, (t) => ck(t.hd)); }
+        else if (to.hd) await set('hd', false, (t) => !ck(t.hd));
+        if (to.stop) await set('stop', opt.stopOnBreak, (t) => ck(t.stop) === opt.stopOnBreak);
+        else if (opt.stopOnBreak) throw new Abort('找不到「有一件損壞就停」選項，已停止');
+      }
+      if (to.busy) throw new Abort('「精煉到 +N」正在執行中，已停止');
+      return to;
+    }
+
+    async function refillFor(to) {
+      const short = RT.parseCost(to.cost).filter((c) => c.need > c.held);
+      if (!short.length) return false;
+      if (!opt.refillMaterial) { log('⚠ 材料不夠全部做完：' + short.map((c) => `${c.name} 需要 ${c.need}、持有 ${c.held}`).join('、') + '（遊戲會做到材料用完為止）'); return false; }
+      let any = false;
+      for (const c of short) if (await refill(c.name, c.need - c.held)) any = true;
+      return any;
+    }
+
+    async function waitDone(before) {
+      for (let waited = 0; waited < START; waited += POLL) {
+        const s = refPage.scan();
+        if (s.ok) {
+          const changed = s.rows.length !== before.size || s.rows.some((r) => !before.has(r.key) || before.get(r.key).text !== r.text);
+          if ((s.panel && s.panel.to && s.panel.to.busy) || changed) break;
+        }
+        await sleep(POLL);
+      }
+      for (let waited = 0; ; waited += POLL * 2) {
+        const s = refPage.scan();
+        if (s.ok && !(s.panel && s.panel.to && s.panel.to.busy)) {
+          await sleep(GAP);
+          const s2 = refPage.scan();
+          if (s2.ok && !(s2.panel && s2.panel.to && s2.panel.to.busy)) {
+            if (s2.panel && s2.panel.to && s2.panel.to.status) log('遊戲：' + s2.panel.to.status);
+            return s2;
+          }
+        }
+        if (waited >= RUN) throw new Abort(`等待「精煉到 +N」結果超過 ${RUN / 60000} 分鐘，為避免重複精煉已停止`);
+        await sleep(POLL * 2);
+      }
+    }
+
+    function verify(before, after, targets) {
+      if (!after.ok) throw new Abort('精煉後無法讀取背包，已停止');
+      const collateral = [];
+      let raised = 0, destroyed = 0, reached = 0;
+      for (const [k, b] of before) {
+        const r = after.row(k);
+        if (targets.has(k)) {
+          if (!r) { destroyed++; log('❌ 損壞消失：' + b.text); continue; }
+          const pb = RT.parseDisplay(b.text), pa = RT.parseDisplay(r.text);
+          if (pa.name !== name) { collateral.push(`${b.text} → ${r.text}`); continue; }
+          if (pa.plus > pb.plus) raised++;
+          if (pa.plus < pb.plus) log(`⚠ 精煉值下降：${b.text} → ${r.text}`);
+          if (pa.plus >= limit()) reached++;
+          continue;
+        }
+        const bn = RT.parseDisplay(b.text).name;
+        if (!looksLikeEquipment(b) || (b.category === '' && /金屬|礦石|鋁/.test(bn))) continue;
+        if (!r) collateral.push(b.text + '（消失）'); else if (r.text !== b.text) collateral.push(`${b.text} → ${r.text}`);
+      }
+      E.stats.raised += raised; E.stats.destroyed += destroyed; E.stats.reached += reached;
+      const lv = new Map();
+      for (const r of after.rows.filter((x) => targets.has(x.key))) lv.set(plusOf(r), (lv.get(plusOf(r)) || 0) + 1);
+      log(`✅ 這一批：提升 ${raised} 件、損壞 ${destroyed} 件；目前 ${[...lv].sort((a, b) => a[0] - b[0]).map(([p, c]) => `+${p}×${c}`).join('、') || '—'}`);
+      if (collateral.length) throw new Abort('⚠ 精煉後有指定以外的裝備改變，已停止：' + collateral.slice(0, 5).join('、'));
+      return { raised, destroyed };
+    }
+
+    // ── 倉庫（和自動寄信相同的倉庫操作） ──
+    async function go(p) {
+      for (let i = 0; i < 8; i++) {
+        const st = page.status();
+        if (!st.ok) throw new Abort(st.error || '無法讀取遊戲狀態，已停止');
+        layout = st.layout; page.layout = layout;
+        if (st.isOn(p)) return;
+        const r = page.nav(p);
+        if (!r.ok) throw new Abort(r.error || '切換頁面失敗，已停止');
+        await sleep(GAP);
+      }
+      throw new Abort(p === 'storage' ? '無法打開倉庫頁面，已停止' : '無法回到背包頁面，已停止');
+    }
+    async function waitStorage(what, ok, timeout = 15000) {
+      for (let waited = 0; ; waited += POLL) {
+        const s = page.storage();
+        if (!s.ok) throw new Abort(s.error || '無法讀取倉庫，已停止');
+        if (ok(s)) return s;
+        if (waited >= timeout) throw new Abort(`${what}逾時，已停止`);
+        await sleep(POLL);
+      }
+    }
+    async function storagePage() {
+      await go('storage');
+      let s = await waitStorage('讀取倉庫', (x) => !x.loading);
+      if (s.dialogOpen) throw new Abort('倉庫的數量對話框還開著，請先關閉，已停止');
+      if (!s.canUse) throw new Abort('這裡不能使用倉庫（要在有卡普拉服務的城鎮），已停止');
+      if (s.query || !s.tabAll) {
+        const r = page.storageFilter('');
+        if (!r.ok) throw new Abort(r.error || '無法清除倉庫搜尋，已停止');
+        s = await waitStorage('清除倉庫搜尋', (x) => !x.loading && !x.query && x.tabAll);
+      }
+      if (s.withdraw.some((x) => x.checked) || s.deposit.some((x) => x.checked)) throw new Abort('倉庫中有已勾選的物品，請先按「全部取消」，已停止');
+      return s;
+    }
+    async function backToBag() {
+      await go('inventory');
+      if (!(await waitFor(SELECT, () => true))) throw new Abort('回到背包後讀不到背包畫面，已停止');
+    }
+    const sideRows = (s, side) => side === 'deposit' ? s.deposit : s.withdraw;
+    const sideQty = (s, side, key) => sideRows(s, side).filter((r) => r.key === key).reduce((a, r) => a + r.qty, 0);
+    async function pick(side, row, qty) {
+      if (layout === 'float') {
+        for (let i = 0; i < 8; i++) {
+          const s = page.storage();
+          if (!s.ok) throw new Abort(s.error || '無法讀取倉庫，已停止');
+          const cur = sideRows(s, side).find((r) => r.key === row.key);
+          if (!cur) throw new Abort(`倉庫畫面中找不到【${row.name}】，已停止`);
+          if (cur.checked && cur.inputQty === qty && !s.dialogOpen) return;
+          await sleep(GAP);
+          const r = page.storagePick(side, row.key, row.name, qty);
+          if (!r.ok) throw new Abort(`選取【${row.name}】失敗：${r.error}`);
+          await sleep(POLL);
+        }
+        throw new Abort(`無法把【${row.name}】的數量設定為 ${qty}，已停止`);
+      }
+      const c = page.storageCheck(side, row.key, row.name);
+      if (!c.ok) throw new Abort(`勾選【${row.name}】失敗：${c.error}`);
+      const s1 = await waitStorage(`勾選【${row.name}】`, (s) => sideRows(s, side).some((r) => r.key === row.key && r.checked), SELECT);
+      const cr = sideRows(s1, side).find((r) => r.key === row.key);
+      if (qty < cr.qty) {
+        const q = page.storageQty(side, row.key, row.name, qty);
+        if (!q.ok) throw new Abort(`設定【${row.name}】的數量失敗：${q.error}`);
+        await waitStorage(`設定【${row.name}】的數量`, (s) => sideRows(s, side).some((r) => r.key === row.key && r.inputQty === qty), SELECT);
+      }
+    }
+    async function move(side, picks) {
+      for (const [row, qty] of picks) await pick(side, row, qty);
+      const r = page.storageRun(side, picks.map((p) => p[0].key));
+      const verb = side === 'deposit' ? '存入' : '取出';
+      if (!r.ok) throw new Abort(`倉庫${verb}失敗：${r.error}`);
+      let res;
+      try { res = await waitStorage('等待倉庫結果', (s) => !s.loading && picks.every(([row, q]) => sideQty(s, side, row.key) <= row.qty - q)); }
+      catch (e) { throw new Abort(`按下「${verb}」後數量沒有變化（可能是背包格數、負重或 Zeny 不夠付倉庫費），已停止`); }
+      for (const [row, q] of picks) {
+        const moved = row.qty - sideQty(res, side, row.key);
+        if (moved !== q) throw new Abort(`【${row.name}】${verb}了 ${moved}，與預期的 ${q} 不同，已停止`);
+      }
+    }
+    async function withdrawEquipment() {
+      const lim = limit();
+      const stg = await storagePage();
+      const picks = stg.withdraw.filter((r) => r.qty > 0 && !r.locked).map((r) => [r, RT.parseDisplay(r.name)])
+        .filter(([, p]) => p.name === name && !p.broken && !p.unidentified && p.plus < lim)
+        .sort((a, b) => b[1].plus - a[1].plus).slice(0, opt.storageMax).map(([r]) => [r, 1]);
+      if (!picks.length) { log(`倉庫中沒有還沒到 +${lim} 的【${name}】（上鎖、損壞、未鑑定的不領）`); await backToBag(); return 0; }
+      log(`📦 從倉庫領出【${name}】${picks.length} 件：${picks.map((p) => p[0].name).join('、')}`);
+      await move('withdraw', picks);
+      E.stats.withdrawn += picks.length; pub();
+      await backToBag();
+      return picks.length;
+    }
+    async function refill(material, missing) {
+      if (!opt.refillMaterial) return false;
+      const want = Math.max(missing, opt.refillBatch);
+      const stg = await storagePage();
+      const rows = stg.withdraw.filter((r) => r.name === material && !r.locked && r.qty > 0);
+      const avail = rows.reduce((a, r) => a + r.qty, 0);
+      if (avail <= 0) { log(`倉庫裡也沒有【${material}】`); await backToBag(); return false; }
+      const picks = [];
+      let left = Math.min(want, avail);
+      for (const r of rows) { if (left <= 0) break; const take = Math.min(left, r.qty); picks.push([r, take]); left -= take; }
+      const total = picks.reduce((a, p) => a + p[1], 0);
+      log(`📦 從倉庫補充【${material}】×${total}（倉庫原有 ${nf(avail)}）`);
+      await move('withdraw', picks);
+      E.stats.refilled += total; pub();
+      await backToBag();
+      return true;
+    }
+    async function storeFinished() {
+      const bag = refPage.scan();
+      if (!bag.ok) { log('存回倉庫：無法讀取背包，未存回'); return; }
+      const done = candidates(bag, name).filter((r) => seen.has(r.key) && plusOf(r) >= limit());
+      if (!done.length) { if (E.stats.stored === 0) log('存回倉庫：沒有精煉完成、沒穿在身上的裝備'); return; }
+      const stg = await storagePage();
+      const picks = [];
+      for (const b of done) {
+        const dep = stg.deposit.find((r) => r.key === b.key);
+        if (!dep || dep.name !== b.text) { log(`存回倉庫：倉庫頁的背包清單找不到【${b.text}】，這件留在背包`); continue; }
+        picks.push([dep, 1]);
+      }
+      if (picks.length) {
+        log('📦 存回倉庫：' + picks.map((p) => p[0].name).join('、'));
+        const taken = picks.slice(0, 100);
+        await move('deposit', taken);
+        E.stats.stored += taken.length;
+        taken.forEach((p) => seen.delete(p[0].key));
+        pub();
+      }
+      await backToBag();
+    }
+
+    /** 給選單用：讀倉庫裡各裝備分類的裝備；讀完切回「全部」與背包頁。 */
+    async function readStorageEquip() {
+      opt = opt || { onlySafe: true, targetPlus: 10 };
+      await go('storage');
+      const waitTab = async (tab) => {
+        for (let i = 0; i < 40; i++) {
+          const x = page.storage();
+          if (!x.ok) return x;
+          if (!x.loading && !x.query && (tab === '全部' ? x.tabAll : x.tab === tab)) return x;
+          await sleep(POLL * 2);
+        }
+        return null;
+      };
+      try {
+        let all = page.storage();
+        if (!all.ok) throw new Abort(all.error || '無法讀取倉庫');
+        if (all.query || !all.tabAll) { const f = page.storageFilter(''); if (!f.ok) throw new Abort(f.error || '無法清除倉庫搜尋'); }
+        all = await waitTab('全部');
+        if (!all || !all.ok) throw new Abort((all && all.error) || '讀取倉庫逾時');
+        if (!all.canUse) throw new Abort('這裡不能使用倉庫（要在有卡普拉服務的城鎮）');
+        const equip = [];
+        for (const tab of EQUIPMENT_TABS) {
+          const t = page.storageTab(tab);
+          if (!t.ok) throw new Abort(t.error || `找不到倉庫的「${tab}」分類`);
+          const x = await waitTab(tab);
+          if (!x || !x.ok) throw new Abort((x && x.error) || `切換到「${tab}」分類逾時`);
+          for (const r of x.withdraw) if (!r.locked) equip.push(RT.parseDisplay(r.name));
+        }
+        return equip;
+      } finally {
+        try { if (page.storageTab('全部').ok) await waitTab('全部'); } catch (e) { /* ignore */ }
+        try { await backToBag(); } catch (e) { /* ignore */ }
+        page.layout = null;
+      }
+    }
+
+    async function run(options) {
+      if (E.running) return '已有精煉工作在執行';
+      E.running = true; stop = false; knownSafe = null; seen.clear(); opt = options;
+      E.stats = { found: 0, presses: 0, raised: 0, reached: 0, destroyed: 0, withdrawn: 0, refilled: 0, stored: 0, waiting: false, stopReason: null };
+      page.layout = null;
+      let reason;
+      try {
+        try { reason = await runCore(); } catch (e) { reason = e instanceof Abort ? e.message : '發生錯誤，已停止：' + (e && e.message || e); }
+        if (seen.size && opt.storeBack && reason.startsWith('完成')) {
+          try { await storeFinished(); } catch (e) { log(`存回倉庫時停止：${e.message || e}（精煉完成的裝備留在背包）`); }
+        }
+      } finally {
+        E.running = false; page.layout = null;
+      }
+      E.stats.waiting = false; E.stats.stopReason = reason;
+      log('結束：' + reason);
+      pub();
+      return reason;
+    }
+
+    return Object.assign(E, {
+      run, requestStop() { if (E.running) { stop = true; log('已要求停止：遊戲正在做的這一批會做完，之後停止'); } },
+      backToBag: async () => { try { await backToBag(); } finally { page.layout = null; } },
+      readStorageEquip, candidates, looksLikeEquipment, isEquipRow,
+    });
+  }
+
   // ── 保持螢幕亮著（執行自動功能時） ──
   let wakeLock = null, wakeWanted = false;
   async function keepAwake(on) {
@@ -9817,10 +10763,98 @@
     ui.render();
   }
 
+  // ── 自動精煉面板的狀態（設定存在記憶體；目標與勾選記住在 localStorage） ──
+  const ref = {
+    name: '', target: store.get('refTarget', 7), onlySafe: store.get('refOnlySafe', true), enriched: false, hd: false, stopOnBreak: store.get('refStop', true),
+    fromStorage: false, storageMax: 10, refill: store.get('refRefill', true), refillBatch: 10, storeBack: false,
+    bag: null, stored: [], note: '先按「🎒 檢查背包」（會切到背包頁；背包分頁選「全部」或「裝備」、搜尋框清空）。', log: [], stats: null, engine: null, ver: 0,
+  };
+  const refBump = () => { ref.ver++; ui.render(); };
+  function refLog(line) {
+    const t = new Date();
+    ref.log.unshift(`[${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}] ${line}`);
+    if (ref.log.length > 120) ref.log.length = 120;
+    refBump();
+  }
+  ref.engine = makeRefineEngine(refLog, (s) => { ref.stats = s; refBump(); });
+
+  function refNames() {
+    if (!ref.bag) return [];
+    return [...new Set(ref.bag.rows.filter((r) => ref.engine.looksLikeEquipment(r) && !r.locked && !r.equipped).map((r) => RT.parseDisplay(r.text))
+      .filter((p) => !p.broken && !p.unidentified).map((p) => p.name))].sort();
+  }
+  function refNameInfo() {
+    if (!ref.bag) return '';
+    const name = RT.normalizeInputName(ref.name);
+    if (!name) return '';
+    const all = ref.bag.rows.filter((r) => ref.engine.isEquipRow(r) && RT.nameEquals(r.text, name));
+    const rows = ref.engine.candidates(ref.bag, name);
+    if (all.length) {
+      const g = new Map();
+      for (const r of rows) { const p = RT.parseDisplay(r.text).plus; g.set(p, (g.get(p) || 0) + 1); }
+      const groups = [...g].sort((a, b) => a[0] - b[0]).map(([p, c]) => `+${p}×${c}`).join('、') || '—';
+      return `會處理：${rows.length} 件（${groups}）` + (all.length > rows.length ? `；另 ${all.length - rows.length} 件穿在身上／上鎖／損壞，不處理` : '');
+    }
+    const st = ref.stored.filter((p) => p.name === name).length;
+    if (st) return `背包沒有；倉庫有 ${st} 件` + (ref.fromStorage ? '，開始時會領出' : '：請勾選「從倉庫領取」');
+    const v = RT.slotVariantsOf(name, ref.bag.rows.filter((r) => ref.engine.looksLikeEquipment(r)).map((r) => RT.parseDisplay(r.text).name));
+    return v.length ? '請從清單選擇完整名稱：' + v.join('、') : '背包中沒有名稱完全相同的裝備';
+  }
+  async function refScanBag() {
+    if (busy || ref.engine.running) return;
+    if (st.screen !== 'game') { ref.note = '請先進入角色'; refBump(); return; }
+    busy = '讀取背包'; ref.note = '讀取中…'; refBump();
+    try {
+      await ref.engine.backToBag();
+      let s = refPage.scan();
+      for (let i = 0; i < 20 && !s.ok; i++) { await sleep(200); s = refPage.scan(); }
+      if (!s.ok) throw new Error(s.error || '無法讀取背包');
+      ref.bag = s;
+      ref.note = `背包：${refNames().length} 種可精煉裝備` + (s.tabOk ? '' : '（請把背包分頁切到「全部」或「裝備」）') + (s.searchText ? '（請清空搜尋框）' : '');
+    } catch (e) {
+      ref.note = '⚠ ' + (e.message || e);
+    } finally {
+      busy = ''; refBump();
+    }
+  }
+  async function refReadStorage() {
+    if (busy || ref.engine.running) return;
+    if (st.screen !== 'game') { ref.note = '請先進入角色'; refBump(); return; }
+    busy = '讀取倉庫'; ref.note = '讀取倉庫中…（會切到倉庫頁再回到背包頁）'; refBump();
+    try {
+      ref.stored = await ref.engine.readStorageEquip();
+      ref.note = `倉庫：裝備 ${ref.stored.length} 件`;
+    } catch (e) {
+      ref.note = '⚠ ' + (e.message || e);
+    } finally {
+      busy = ''; refBump();
+    }
+  }
+  function refStart() {
+    if (busy || ref.engine.running) return;
+    if (st.screen !== 'game') { ref.note = '請先進入角色'; refBump(); return; }
+    const o = { equipName: RT.normalizeInputName(ref.name), targetPlus: +ref.target, onlySafe: ref.onlySafe, enriched: !ref.onlySafe && ref.enriched, hd: !ref.onlySafe && ref.hd,
+      stopOnBreak: ref.stopOnBreak, fromStorage: ref.fromStorage, storageMax: +ref.storageMax, refillMaterial: ref.refill, refillBatch: +ref.refillBatch, storeBack: ref.storeBack };
+    const bad = refineValidate(o);
+    if (bad) { ref.note = '⚠ ' + bad; refBump(); return; }
+    const sum = `裝備：${o.equipName}（名稱完全相同、背包裡沒穿在身上、未上鎖的）\n目標：+${o.targetPlus}` + (o.onlySafe ? '（只到安全值，一定成功）' : '（可超過安全值）') +
+      (!o.onlySafe ? '\n超過安全值：' + [o.enriched ? '用濃縮' : null, o.hd ? '用高濃縮' : null, o.stopOnBreak ? '有一件損壞就停' : '損壞也繼續'].filter(Boolean).join('、') : '') +
+      (o.fromStorage ? `\n從倉庫領取：每批最多 ${o.storageMax} 件` + (o.storeBack ? '；存回後再領下一批' : '（只領一批）') : '') +
+      (o.refillMaterial ? `\n材料不夠時從倉庫補充：每次至少 ${o.refillBatch} 個` : '') + (o.storeBack ? '\n精煉完成的存回倉庫' : '') +
+      '\n\n使用遊戲的「精煉到 +N」，會消耗材料與 Zeny。執行中請停在這個分頁、不要鎖定螢幕。';
+    if (!confirm('開始自動精煉？\n\n' + sum)) return;
+    if (!o.onlySafe && !confirm('⚠ 損壞風險確認\n\n你關閉了「只精煉到安全值」。超過安全值的精煉可能失敗，失敗時裝備會連同插在上面的卡片一起永久損壞消失（高濃縮的等級例外：只掉 1 級），材料與 Zeny 不退還。\n\n確定要超過安全值精煉嗎？')) return;
+    store.set('refTarget', o.targetPlus); store.set('refOnlySafe', o.onlySafe); store.set('refStop', o.stopOnBreak); store.set('refRefill', o.refillMaterial);
+    busy = '自動精煉';
+    keepAwake(true);
+    ref.engine.run(o).finally(() => { busy = ''; keepAwake(false); refBump(); });
+    refBump();
+  }
+
   // ───────── 介面：懸浮按鈕＋面板（Shadow DOM，遊戲更新畫面不會洗掉） ─────────
 
   const ui = (() => {
-    let host = null, root = null, bubble = null, panel = null, open = false, diag = null, tab = 'main', scr = null;
+    let host = null, root = null, bubble = null, panel = null, open = false, diag = null, tab = 'main', scr = null, storeSub = 'mail';
     const CSS = `
       :host { all: initial; }
       * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
@@ -9997,13 +11031,59 @@
     }
 
     let lastHtmlKey = '';
+    function renderRefine(body) {
+      const running = ref.engine.running, s = ref.stats;
+      const inputCss = 'width:100%;font-size:16px;padding:8px;border:1px solid #c9d2ea;border-radius:8px;margin:4px 0';
+      const num = (val, w, on) => el('input', { type: 'number', inputMode: 'numeric', value: String(val), disabled: running,
+        style: `width:${w}px;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px`, on: { input: (e) => on(parseInt(e.target.value, 10) || 0) } });
+      const span = (t) => el('span', { textContent: t, style: 'font-size:14px' });
+      const chk = (t, v, on) => check(t, v, (x) => { if (!running) { on(x); lastHtmlKey = ''; render(); } });
+      body.append(el('div', { class: 'sec', textContent: '🔨 自動精煉' + (running ? '（執行中）' : '') }));
+      body.append(el('div', { class: 'note', textContent: '使用遊戲內建的「精煉到 +N」：伺服器一次做完背包裡同一種的全部（成功率與費用和一次一次按相同）。工具會設定選項、核對件數與確認內容、按下並逐件核對結果。要在有精煉服務的城鎮。' }));
+      if (s) {
+        body.append(el('div', { class: 'status', textContent: (running ? (s.waiting ? '⏳ 遊戲精煉中…' : '▶ 執行中') : '■ ' + (s.stopReason || '')) }));
+        body.append(el('div', { class: 'note', textContent: `處理過 ${s.found} 件｜按了 ${s.presses} 次｜提升 ${s.raised} 件次｜到達 ${s.reached}｜損壞 ${s.destroyed}` +
+          (s.withdrawn + s.refilled + s.stored ? `\n倉庫：領出 ${s.withdrawn} 件｜補充材料 ${s.refilled}｜存回 ${s.stored} 件` : '') }));
+      }
+      body.append(el('div', { class: 'row' },
+        btn('🎒 檢查背包', refScanBag, { disabled: running || !!busy }),
+        btn('📦 讀取倉庫', refReadStorage, { disabled: running || !!busy })));
+      body.append(el('div', { class: 'note', textContent: ref.note }));
+      body.append(el('input', { type: 'text', placeholder: '裝備完整名稱（含 [插槽數]）', value: ref.name, disabled: running, style: inputCss,
+        on: { input: (e) => { ref.name = e.target.value; }, change: () => { lastHtmlKey = ''; render(); } } }));
+      const names = refNames(), stored = [...new Set(ref.stored.map((p) => p.name))].filter((n) => !names.includes(n)).sort();
+      if (names.length || stored.length) {
+        body.append(el('div', { class: 'row' }, ...names.slice(0, 40).map((n) => btn(n, () => { ref.name = n; lastHtmlKey = ''; render(); }, { class: RT.normalizeInputName(ref.name) === n ? 'on' : '', disabled: running, style: 'flex:1 1 45%;font-size:13px' })),
+          ...stored.slice(0, 20).map((n) => btn(n + '（倉庫）', () => { ref.name = n; lastHtmlKey = ''; render(); }, { class: RT.normalizeInputName(ref.name) === n ? 'on' : '', disabled: running, style: 'flex:1 1 45%;font-size:13px' }))));
+      }
+      const info = refNameInfo();
+      if (info) body.append(el('div', { class: 'note', textContent: info }));
+      body.append(el('div', { class: 'row', style: 'align-items:center' }, span('目標 +'), num(ref.target, 64, (v) => { ref.target = v; }), span('（1～10）')));
+      body.append(chk('只精煉到安全值（一定成功，不會損壞）', ref.onlySafe, (x) => { ref.onlySafe = x; }));
+      if (!ref.onlySafe) {
+        body.append(el('div', { class: 'note', style: 'color:#c0392b', textContent: '⚠ 超過安全值失敗時，裝備會連同卡片一起損壞消失（高濃縮的等級只掉 1 級）。' }));
+        body.append(chk('超過安全值的那幾級用濃縮礦石（背包要有）', ref.enriched, (x) => { ref.enriched = x; }));
+        body.append(chk('高濃縮能用的等級用高濃縮礦石（背包要有）', ref.hd, (x) => { ref.hd = x; }));
+        body.append(chk('有一件損壞就停', ref.stopOnBreak, (x) => { ref.stopOnBreak = x; }));
+      }
+      body.append(el('div', { class: 'sec', textContent: '倉庫（要在有卡普拉服務的城鎮）' }));
+      body.append(el('div', { class: 'row', style: 'align-items:center' }, chk('從倉庫領取，每批最多', ref.fromStorage, (x) => { ref.fromStorage = x; }), num(ref.storageMax, 64, (v) => { ref.storageMax = v; }), span('件')));
+      body.append(el('div', { class: 'row', style: 'align-items:center' }, chk('材料不夠時從倉庫補充，每次至少', ref.refill, (x) => { ref.refill = x; }), num(ref.refillBatch, 70, (v) => { ref.refillBatch = v; }), span('個')));
+      body.append(chk('精煉完成的存回倉庫（和領取一起勾選會一批一批繼續）', ref.storeBack, (x) => { ref.storeBack = x; }));
+      body.append(el('div', { class: 'row' },
+        btn('▶ 開始', refStart, { disabled: running || !!busy }),
+        btn('■ 停止', () => ref.engine.requestStop(), { disabled: !running })));
+      body.append(el('div', { class: 'note', textContent: '執行中請停在這個分頁、不要鎖定螢幕（會自動保持螢幕亮著）。穿在身上、上鎖的不處理。' }));
+      body.append(el('div', { class: 'log', textContent: ref.log.join('\n') || '（沒有紀錄）' }));
+    }
+
     function render() {
       if (!bubble) return;
       bubble.classList.toggle('alert', st.select === 'STOPPED');
       if (!open) return;
       if (root.activeElement && root.activeElement.tagName === 'INPUT' && root.activeElement.type !== 'checkbox') return;   // 打字中不重畫
       // 狀態列每次更新；整個面板只在內容改變時重畫（避免打斷點擊）
-      const key = JSON.stringify([tab, busy, mail.mode, mail.note, mail.progress, mail.log.length, mail.log[0], mail.items.length, mail.listMode, mail.engine.running, mail.friends && mail.friends.length, drops.loading, drops.error, drops.text, !!dropDb, cfg, st.screen, st.name, st.select, st.message, !!st.switching, logLines.length, logLines[0], diag && diag.length, Math.ceil(st.reenterAt / 1000), idleState()]);
+      const key = JSON.stringify([tab, storeSub, ref.ver, busy, mail.mode, mail.note, mail.progress, mail.log.length, mail.log[0], mail.items.length, mail.listMode, mail.engine.running, mail.friends && mail.friends.length, drops.loading, drops.error, drops.text, !!dropDb, cfg, st.screen, st.name, st.select, st.message, !!st.switching, logLines.length, logLines[0], diag && diag.length, Math.ceil(st.reenterAt / 1000), idleState()]);
       if (key === lastHtmlKey) return;
       lastHtmlKey = key;
       const b = binding(cfg.slot);
@@ -10022,10 +11102,12 @@
       if (tab === 'store') {
         const running = mail.engine.running;
         body.append(el('div', { class: 'row' },
-          btn('📮 自動寄信', () => {}, { class: 'on' }),
-          btn('🔨 自動精煉', () => {}, { disabled: true }),
+          btn('📮 自動寄信', () => { storeSub = 'mail'; lastHtmlKey = ''; render(); }, { class: storeSub === 'mail' ? 'on' : '' }),
+          btn('🔨 自動精煉', () => { storeSub = 'refine'; lastHtmlKey = ''; render(); }, { class: storeSub === 'refine' ? 'on' : '' }),
           btn('🏹 自動製作', () => {}, { disabled: true })));
-        body.append(el('div', { class: 'note', textContent: '自動精煉、自動製作會在之後的版本加入。' }));
+        if (storeSub === 'refine') renderRefine(body);
+        else {
+        body.append(el('div', { class: 'note', textContent: '自動製作會在之後的版本加入。' }));
         body.append(el('div', { class: 'sec', textContent: '📮 自動寄信' + (running ? '（執行中）' : '') }));
         if (mail.progress) body.append(el('div', { class: 'status', textContent: (running ? '▶ ' : '■ ') + mail.progress }));
         const modes = [['player', '寄給玩家'], ['guildDeposit', '存入公會倉庫'], ['guildWithdraw', '公會倉庫取出']];
@@ -10077,6 +11159,7 @@
           btn('■ 停止', () => { if (running) { mail.engine.requestStop(); mailLog('■ 按了停止，做完目前這一步就停'); } }, { disabled: !running })));
         body.append(el('div', { class: 'note', textContent: '要先停止掛機、在有卡普拉服務的城鎮。執行中請停在這個分頁、不要鎖定螢幕（會自動保持螢幕亮著）。' }));
         body.append(el('div', { class: 'log', textContent: mail.log.join('\n') || '（沒有紀錄）' }));
+        }
       } else if (tab === 'drops') {
         body.append(el('div', { class: 'sec', textContent: '🗺 地圖掉落' }));
         body.append(el('div', { class: 'row' }, btn(drops.loading ? '讀取中…' : '📍 目前地圖', () => dropsShow(null), { disabled: drops.loading || st.screen !== 'game' })));
