@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.3.2
+// @version      0.3.3
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.3.2';
+  const VERSION = '0.3.3';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -9820,7 +9820,7 @@
   // ───────── 介面：懸浮按鈕＋面板（Shadow DOM，遊戲更新畫面不會洗掉） ─────────
 
   const ui = (() => {
-    let host = null, root = null, bubble = null, panel = null, open = false, diag = null, tab = 'main';
+    let host = null, root = null, bubble = null, panel = null, open = false, diag = null, tab = 'main', scr = null;
     const CSS = `
       :host { all: initial; }
       * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
@@ -9837,6 +9837,11 @@
       .head .title { flex: 1; font-weight: 600; font-size: 15px; }
       .head .x { font-size: 20px; padding: 0 6px; }
       .body { padding: 8px 12px 14px; }
+      .scr { position: fixed; z-index: 5; right: calc(50vw - min(220px, 50vw - 8px) + 8px); bottom: calc(18px + env(safe-area-inset-bottom));
+        display: none; flex-direction: column; gap: 8px; }
+      .scr.show { display: flex; }
+      .scr div { width: 44px; height: 44px; border-radius: 22px; background: #E0262B; color: #fff; font-size: 22px; font-weight: 700;
+        display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); user-select: none; -webkit-user-select: none; }
       .sec { color: #2F55C8; font-weight: 700; font-size: 13px; margin: 12px 0 4px; }
       .row { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
       button { flex: 1 1 0; min-height: 42px; min-width: 0; border: 1px solid #c9d2ea; background: #eef2fb; color: #1d2b55; border-radius: 10px; font-size: 14px; padding: 6px 4px; }
@@ -9874,6 +9879,15 @@
       panel.className = 'panel';
       panel.style.display = 'none';
       root.appendChild(panel);
+      scr = document.createElement('div');
+      scr.className = 'scr';
+      const up = document.createElement('div'); up.textContent = '▲';
+      const down = document.createElement('div'); down.textContent = '▼';
+      up.addEventListener('click', (e) => { e.stopPropagation(); panel.scrollTo({ top: 0, behavior: 'smooth' }); });
+      down.addEventListener('click', (e) => { e.stopPropagation(); panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' }); });
+      scr.append(up, down);
+      root.appendChild(scr);
+      panel.addEventListener('scroll', updateScr, { passive: true });
       document.documentElement.appendChild(host);
       placeBubble();
       dragBubble();
@@ -9935,12 +9949,21 @@
       bubble.addEventListener('pointercancel', (e) => { if (e.pointerId === id) { id = null; armCollapse(); } });
     }
 
+    // 掉落／倉庫頁往下捲後，出現「▲ 回到頂端／▼ 到底部」快捷鈕
+    function updateScr() {
+      if (!scr) return;
+      const show = open && (tab === 'drops' || tab === 'store') &&
+        panel.scrollHeight > panel.clientHeight + 40 && panel.scrollTop > 60;
+      scr.classList.toggle('show', show);
+    }
+
     let openedAt = 0;
     function toggle() {
       open = !open;
       if (open) { openedAt = Date.now(); expand(); } else armCollapse();
       panel.style.display = open ? 'block' : 'none';
       render();
+      updateScr();
     }
     const guarded = () => Date.now() - openedAt < 600;
 
@@ -10118,6 +10141,7 @@
         body.append(el('div', { class: 'note', textContent: `v${VERSION}｜只在 playpq.com 執行，不碰帳號密碼、不連其他網站` }));
       }
       panel.replaceChildren(...kids, body);
+      updateScr();
     }
 
     // 倒數與狀態列：每秒刷新一次文字（不重畫整個面板）
