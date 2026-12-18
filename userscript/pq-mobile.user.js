@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.2.0
+// @version      0.2.1
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、MVP 雷達、地圖掉落、環境檢測。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.2.0';
+  const VERSION = '0.2.1';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -1078,7 +1078,11 @@
       else if (soonest != null) timers[x.mapId] = { state: 'respawning', minutes: soonest };
       else if (notStarted) timers[x.mapId] = { state: 'notStarted' };
     }
-    return { ok: true, ready: !!o.ready, name: typeof o.characterName === 'string' ? o.characterName : null, timers };
+    const opts = (o.options || []).map((x) => String(x && x.text || ''));
+    const withMvp = opts.filter((t) => t.includes('MVP'));
+    const debug = `地圖選單 ${opts.length} 項（含「MVP」${withMvp.length} 項）、輪替中的 MVP 狀態 ${(o.status || []).length} 張、解讀成功 ${Object.keys(timers).length} 張` +
+      (withMvp.length ? `\n範例：${withMvp.slice(0, 3).join('｜')}` : opts.length ? `\n範例：${opts.slice(0, 3).join('｜')}` : '');
+    return { ok: true, ready: !!o.ready, name: typeof o.characterName === 'string' ? o.characterName : null, timers, debug };
   }
 
   async function pollTimers() {
@@ -1138,7 +1142,7 @@
     }
   }
 
-  const radar = { loading: false, error: '', rows: [], at: 0, name: '' };
+  const radar = { loading: false, error: '', rows: [], at: 0, name: '', debug: '' };
   async function radarRefresh() {
     if (busy || st.screen !== 'game') { radar.error = st.screen !== 'game' ? '請先進入角色' : '正在處理其他功能，請稍候'; ui.render(); return; }
     busy = 'radar'; radar.loading = true; radar.error = ''; ui.render();
@@ -1158,6 +1162,7 @@
       radar.rows = rows.map((x) => x.text);
       radar.at = now();
       radar.name = r.name || st.name || '';
+      radar.debug = r.debug || '';
     } catch (e) {
       radar.error = e.message || String(e);
     } finally {
@@ -1251,6 +1256,9 @@
       .bubble { position: fixed; width: 52px; height: 52px; border-radius: 26px; background: rgba(30,60,160,.72); color: #fff; font-size: 26px;
         display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); touch-action: none; user-select: none; -webkit-user-select: none; z-index: 4; }
       .bubble.alert { background: rgba(200,60,40,.85); }
+      .bubble.tab { width: 16px; height: 56px; font-size: 0; opacity: .55; box-shadow: none; transition: opacity .2s; }
+      .bubble.tab.left { border-radius: 0 10px 10px 0; }
+      .bubble.tab.right { border-radius: 10px 0 0 10px; }
       .panel { position: fixed; left: 50%; transform: translateX(-50%); top: max(10px, env(safe-area-inset-top)); width: min(440px, calc(100vw - 16px));
         max-height: calc(100vh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; -webkit-overflow-scrolling: touch;
         background: rgba(255,255,255,.96); color: #222; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.4); z-index: 3; font-size: 14px; }
@@ -1298,6 +1306,7 @@
       document.documentElement.appendChild(host);
       placeBubble();
       dragBubble();
+      armCollapse();
       render();
     }
 
@@ -1305,18 +1314,34 @@
     new MutationObserver(() => { if (host && !host.isConnected) { host = null; mount(); } })
       .observe(document.documentElement, { childList: true });
 
+    // 閒置 3 秒（面板關著、沒有拖動）就縮成貼在畫面邊緣的一小條；點一下直接打開面板
+    let collapsed = false, idleTimer = 0;
     function placeBubble() {
       const p = cfg.bubble || { x: innerWidth - 66, y: Math.round(innerHeight * 0.55) };
-      const x = Math.min(Math.max(4, p.x), innerWidth - 56), y = Math.min(Math.max(4, p.y), innerHeight - 56);
-      bubble.style.left = x + 'px';
+      const y = Math.min(Math.max(4, p.y), innerHeight - 56);
       bubble.style.top = y + 'px';
+      if (collapsed) {
+        const left = p.x + 26 < innerWidth / 2;
+        bubble.classList.add('tab'); bubble.classList.toggle('left', left); bubble.classList.toggle('right', !left);
+        bubble.style.left = (left ? 0 : innerWidth - 16) + 'px';
+      } else {
+        bubble.classList.remove('tab', 'left', 'right');
+        bubble.style.left = Math.min(Math.max(4, p.x), innerWidth - 56) + 'px';
+      }
     }
+    function armCollapse() {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => { if (!open) { collapsed = true; placeBubble(); } }, 3000);
+    }
+    function expand() { clearTimeout(idleTimer); if (collapsed) { collapsed = false; placeBubble(); } }
     addEventListener('resize', () => { if (bubble) placeBubble(); });
 
     function dragBubble() {
-      let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, id = null, dragEnd = 0;
+      let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, id = null, dragEnd = 0, wasCollapsed = false;
       bubble.addEventListener('pointerdown', (e) => {
         id = e.pointerId; moved = false; sx = e.clientX; sy = e.clientY;
+        wasCollapsed = collapsed;
+        expand();
         ox = parseFloat(bubble.style.left); oy = parseFloat(bubble.style.top);
         bubble.setPointerCapture(id);
         e.preventDefault();
@@ -1332,15 +1357,20 @@
       const end = (e) => {
         if (e.pointerId !== id) return;
         id = null;
-        if (moved) { cfg.bubble = { x: parseFloat(bubble.style.left), y: parseFloat(bubble.style.top) }; save(); dragEnd = Date.now(); }
+        if (moved) { cfg.bubble = { x: parseFloat(bubble.style.left), y: parseFloat(bubble.style.top) }; save(); dragEnd = Date.now(); armCollapse(); }
       };
       bubble.addEventListener('pointerup', end);
       bubble.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (Date.now() - dragEnd > 400) toggle(); });
-      bubble.addEventListener('pointercancel', (e) => { if (e.pointerId === id) id = null; });
+      bubble.addEventListener('pointercancel', (e) => { if (e.pointerId === id) { id = null; armCollapse(); } });
     }
 
     let openedAt = 0;
-    function toggle() { open = !open; if (open) openedAt = Date.now(); panel.style.display = open ? 'block' : 'none'; render(); }
+    function toggle() {
+      open = !open;
+      if (open) { openedAt = Date.now(); expand(); } else armCollapse();
+      panel.style.display = open ? 'block' : 'none';
+      render();
+    }
     const guarded = () => Date.now() - openedAt < 600;
 
     const el = (tag, props, ...kids) => {
@@ -1404,6 +1434,7 @@
           const d = new Date(radar.at);
           body.append(el('div', { class: 'note', textContent: `${radar.name ? radar.name + '　' : ''}讀取時間 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}（重生時間是當時的剩餘分鐘）` }));
           body.append(el('div', { class: 'log', style: 'max-height:none', textContent: radar.rows.join('\n') || '遊戲資料沒有定時出現的 MVP' }));
+          if (radar.debug) body.append(el('div', { class: 'note', textContent: '讀取檢測：' + radar.debug }));
         }
       } else if (tab === 'drops') {
         body.append(el('div', { class: 'sec', textContent: '🗺 地圖掉落' }));
