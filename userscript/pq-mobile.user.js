@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.4.0
+// @version      0.4.1
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -10343,7 +10343,7 @@
         if (cur.button.disabled) throw new Abort(`「${cur.button.text}」目前無法按下（材料或 Zeny 不足），已停止`);
         const risky = lv > (knownSafe == null ? lv : knownSafe);
         const before = await scanChecked();
-        const beforeMap = new Map(before.rows.map((r) => [r.key, r]));
+        const beforeMap = new Map(before.rows.filter((r) => r.key).map((r) => [r.key, r]));
         const targets = new Set(expected.map((c) => c.key));
         log(`精煉到 +${lv}：【${name}】${n} 件` + (cur.cost ? `（${cur.cost}）` : '') + (risky ? '⚠ 超過安全值，失敗會損壞' : ''));
         await sleep(GAP);
@@ -10436,7 +10436,8 @@
       for (let waited = 0; waited < START; waited += POLL) {
         const s = refPage.scan();
         if (s.ok) {
-          const changed = s.rows.length !== before.size || s.rows.some((r) => !before.has(r.key) || before.get(r.key).text !== r.text);
+          const keyed = s.rows.filter((r) => r.key);
+          const changed = keyed.length !== before.size || keyed.some((r) => !before.has(r.key) || before.get(r.key).text !== r.text);
           if ((s.panel && s.panel.to && s.panel.to.busy) || changed) break;
         }
         await sleep(POLL);
