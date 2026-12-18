@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.5.0
+// @version      0.6.0
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.5.0';
+  const VERSION = '0.6.0';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -10870,6 +10870,2154 @@
     });
   }
 
+  // ───────── 🏹 自動製作／購買（和 Android 版 CraftEngine 相同的流程） ─────────
+
+  // ───────── 🏹 自動製作／購買（和 Android 版 CraftEngine 相同的流程與核對；頁面腳本 craft_ops.js 共用） ─────────
+  // 製作箭矢、做成箭矢筒、聖水、配藥、自動購買；工坊逐批製作或遊戲的「坐下批次製作」。
+  // iPhone 版沒有「重新載入頁面後繼續」（重新載入會讓腳本本身重新開始），SP 恢復異常時改為停止並說明。
+
+  const CJOBS = ['MAKE_ARROWS', 'PACK_QUIVERS', 'HOLY_WATER', 'PHARMACY', 'SHOPPING'];
+  const CJOB_NAME = { MAKE_ARROWS: '🏹 製作箭矢', PACK_QUIVERS: '📦 做成箭矢筒（買或領現成的箭矢）', HOLY_WATER: '💧 聖水（天使之淚）', PHARMACY: '⚗ 配藥', SHOPPING: '🛒 自動購買' };
+  const BOTTLE_SRC = ['STORAGE_FIRST', 'STORAGE_ONLY', 'SHOP_ONLY'];
+  const PHARMACY_BUY = ['空瓶', '藥缽', '空試管', '空藥瓶'];
+  const SHOP_BUY = ['空瓶', '藥缽', '空試管', '空藥瓶', '箭矢', '銀箭矢', '火箭矢'];
+  const STORAGE_STACK_MAX = 50000, MAX_SHOP_ITEMS = 7, GAME_CRAFT_WEIGHT_LIMIT = 50;
+  const HOLY_WATER_ID = 523, PHARMACY_SKILL = 'AM_PHARMACY', MEDICINE_BOWL_NAME = '藥缽';
+  const isCtl = (s) => /[\u0000-\u001f\u007f-\u009f]/.test(s);
+
+  /** 遊戲資料（craft_ops.js 'data' 從遊戲自己的資料檔整理；格式檢查和 Android 版 CraftData.parse 相同）。 */
+  function parseCraftData(json) {
+    let root;
+    try { root = JSON.parse(json); } catch (e) { return [null, '遊戲資料格式不正確']; }
+    const bad = (m) => [null, m];
+    try {
+      if (!root || root.version !== 1) return bad('遊戲資料版本不同');
+      const items = [];
+      for (const e of root.items) {
+        const [id, name, w, cat] = e;
+        if (!(id > 0) || typeof name !== 'string' || !name || name.length > 80 || isCtl(name) || !(w >= 0) || w > 100000 || typeof cat !== 'string') return bad('遊戲資料格式不正確');
+        items.push({ id, name, weight: w, category: cat });
+      }
+      const ids = new Set(items.map((i) => i.id));
+      const recipes = [];
+      for (const r of root.arrows) {
+        const make = r.make.map((m) => ({ itemId: m[0], qty: m[1] }));
+        if (!ids.has(r.source) || !make.length || make.some((m) => !ids.has(m.itemId) || !(m.qty >= 1 && m.qty <= 100000))) return bad('箭矢配方格式不正確');
+        recipes.push({ source: r.source, make });
+      }
+      const quivers = [];
+      for (const q of root.quivers) {
+        const info = { arrowId: q[0], quiverId: q[1], perQuiver: q[2] };
+        if (!ids.has(info.arrowId) || !ids.has(info.quiverId) || info.perQuiver !== 500) return bad('箭矢筒資料格式不正確');
+        if (quivers.some((x) => x.arrowId === info.arrowId)) return bad('箭矢筒資料重複');
+        quivers.push(info);
+      }
+      const produce = [];
+      for (const r of (root.produce || [])) {
+        const mats = r.mats.map((m) => ({ itemId: m[0], qty: m[1] }));
+        const sp = typeof r.sp === 'number' ? Math.trunc(r.sp) : null;
+        if (!ids.has(r.item) || !r.skill || r.skill.length > 40 || !mats.length || mats.some((m) => !ids.has(m.itemId) || !(m.qty >= 0 && m.qty <= 1000)) || mats.every((m) => m.qty === 0) || (sp != null && !(sp >= 0 && sp <= 1000)))
+          return bad('製作配方格式不正確');
+        produce.push({ item: r.item, skill: r.skill, skillName: r.skillName || '', sp, mats, key: `${r.skill}-${r.item}`,
+          consumed: mats.filter((m) => m.qty > 0), required: mats.filter((m) => m.qty === 0) });
+      }
+      if (!recipes.length) return bad('遊戲資料中沒有箭矢配方');
+      const spItems = [];
+      for (const e of (root.spItems || [])) {
+        const [id, min, max, pct] = e;
+        const it = items.find((x) => x.id === id);
+        if (!it || min < 0 || max < min || max > 100000 || !(pct >= 0 && pct <= 100) || (max === 0 && pct === 0)) return bad('SP 藥水資料格式不正確');
+        spItems.push({ id, name: it.name, min, max, percent: pct, alsoHealsHp: e.length > 4 && e[4] === 1 });
+      }
+      const arrowSp = typeof root.arrowSp === 'number' && root.arrowSp >= 1 && root.arrowSp <= 1000 ? Math.trunc(root.arrowSp) : null;
+      const bowl = typeof root.medicineBowl === 'number' && ids.has(root.medicineBowl) ? root.medicineBowl : null;
+      const towns = new Map();
+      for (const e of (root.sellTowns || []).slice(0, 5000)) {
+        if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'number' || !Array.isArray(e[1])) return bad('商店城鎮資料格式不正確');
+        const list = [];
+        for (const t of e[1].slice(0, 50)) {
+          if (!Array.isArray(t) || t.length !== 3 || t.some((x) => typeof x !== 'string')) return bad('商店城鎮資料格式不正確');
+          const [mapId, name, shop] = t;
+          if (!mapId || mapId.length > 40 || !name || name.length > 60 || shop.length > 60 || isCtl(name) || isCtl(shop)) return bad('商店城鎮資料格式不正確');
+          list.push({ mapId, name, shop });
+        }
+        if (ids.has(e[0]) && list.length) towns.set(e[0], list);
+      }
+      return [makeCraftData(items, recipes, quivers, produce, spItems, arrowSp, bowl, towns), ''];
+    } catch (e) {
+      return bad('遊戲資料格式不正確');
+    }
+  }
+
+  function makeCraftData(itemList, recipes, quivers, produce, spItems, arrowSp, medicineBowlId, sellTowns) {
+    const items = new Map(itemList.map((i) => [i.id, i]));
+    const quiverByArrow = new Map(quivers.map((q) => [q.arrowId, q]));
+    const d = {
+      items, recipes, quiverByArrow, produce, spItems, arrowSp, sellTowns,
+      name: (id) => (items.get(id) || {}).name || '#' + id,
+      weight: (id) => (items.get(id) || {}).weight || 0,
+      itemByName(n) { const l = itemList.filter((i) => i.name === n); return l.length === 1 ? l[0] : null; },
+      get holyWater() { return produce.find((r) => r.item === HOLY_WATER_ID && r.skill === 'AL_HOLYWATER') || null; },
+      get pharmacy() { return produce.filter((r) => r.skill === PHARMACY_SKILL).sort((a, b) => d.name(a.item).localeCompare(d.name(b.item))); },
+      pharmacyRecipe: (item) => produce.find((r) => r.skill === PHARMACY_SKILL && r.item === item) || null,
+      get medicineBowl() { return (medicineBowlId != null && items.get(medicineBowlId)) || d.itemByName(MEDICINE_BOWL_NAME); },
+      produceText: (r) => `${d.name(r.item)} ＝ ` + r.mats.map((m) => m.qty === 0 ? `${d.name(m.itemId)}（需持有，不消耗）` : `${d.name(m.itemId)} ×${m.qty}`).join('、'),
+      get arrowNames() { return new Set(recipes.flatMap((r) => r.make.map((m) => d.name(m.itemId)))); },
+      recipe: (source) => recipes.find((r) => r.source === source) || null,
+      netWeightPerCraft: (r) => r.make.reduce((a, m) => a + m.qty * d.weight(m.itemId), 0) - d.weight(r.source),
+      recipeText: (r) => `${d.name(r.source)} → ` + r.make.map((m) => `${d.name(m.itemId)} ×${m.qty}`).join('、'),
+      isMaterial: (n) => itemList.some((i) => i.name === n && (i.category === 'material' || produce.some((p) => p.mats.some((m) => m.itemId === i.id)))),
+    };
+    return d;
+  }
+
+  const spMinHeal = (it, maxSp) => Math.max(it.min, Math.floor(maxSp * it.percent / 100));
+  const spHealText = (it) => (it.percent > 0 ? `SP 回復 ${it.percent}%` : it.min === it.max ? `SP 回復 ${it.min}` : `SP 回復 ${it.min}～${it.max}`) + (it.alsoHealsHp ? '、也補 HP' : '');
+
+  /** 設定（和 Android 版 CraftSettings 相同的欄位與檢查）。 */
+  function craftDefaults() {
+    return {
+      job: 'MAKE_ARROWS', materialId: 0, materialName: '', targetArrowId: 0, targetQuivers: false, targetCount: 1500,
+      materialsPerBatch: 10, maxWeightPercent: 49, makeQuivers: false, autoDeposit: true, loop: false, maxBatches: 20,
+      autoSit: true, sitBelowPercent: 30, standAtPercent: 90, packArrowId: 1751, packArrowName: '銀箭矢', packSource: 'SHOP',
+      quiversPerBatch: 10, maxBudgetZeny: 50000, allowBagArrows: 0, bottleSource: 'STORAGE_FIRST', buyEnabled: true, buyPerBatch: 300,
+      produceItemId: 0, produceItemName: '', craftsPerBatch: 100, useGameBatch: false, gameBatchBuffs: false,
+      useSpPotions: false, spPotionTargetPercent: 90, spPotionWithdraw: 30, spPotionItems: [], pharmacyExtras: [],
+      pharmacyBuy: false, pharmacyBuyNames: PHARMACY_BUY.slice(), travelToBuy: true, pharmacyStockTarget: 50000,
+      shopList: [], shopDeposit: true, sellArrows: [],
+    };
+  }
+  function craftLoad() {
+    const c = craftDefaults(), o = store.get('craft', null);
+    if (!o || typeof o !== 'object') return c;
+    for (const k of Object.keys(c)) if (o[k] !== undefined && typeof o[k] === typeof c[k]) c[k] = Array.isArray(c[k]) ? (Array.isArray(o[k]) ? o[k] : c[k]) : o[k];
+    if (!CJOBS.includes(c.job)) c.job = 'MAKE_ARROWS';
+    if (!BOTTLE_SRC.includes(c.bottleSource)) c.bottleSource = 'STORAGE_FIRST';
+    if (c.packSource !== 'SHOP' && c.packSource !== 'STORAGE') c.packSource = 'SHOP';
+    return c;
+  }
+  const effectiveCraftLimit = (s) => Math.min(s.maxWeightPercent, GAME_CRAFT_WEIGHT_LIMIT - 1);
+  const inRange = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
+
+  function craftValidate(s) {
+    const extraError = () => {
+      if (s.useSpPotions) {
+        if (!inRange(s.spPotionTargetPercent, 10, 100)) return 'SP 藥水：喝到的百分比需為 10～100';
+        if (!inRange(s.spPotionWithdraw, 1, 1000)) return 'SP 藥水：每次領取數量需為 1～1000';
+        if (s.spPotionItems.length > 50 || s.spPotionItems.some((x) => !String(x).trim() || x.length > 80)) return 'SP 藥水清單不正確';
+      }
+      if (s.sellArrows.length > 50 || s.sellArrows.some((x) => !String(x).trim() || x.length > 80)) return '要賣的箭矢清單不正確';
+      return null;
+    };
+    const spError = () => (!inRange(s.sitBelowPercent, 0, 95) || !inRange(s.standAtPercent, 5, 100) || s.standAtPercent <= s.sitBelowPercent) ? 'SP 門檻不正確（恢復門檻必須大於坐下門檻）' : null;
+    if (s.job === 'SHOPPING') {
+      if (!s.shopList.length) return '請勾選要買的東西';
+      if (s.shopList.length > MAX_SHOP_ITEMS) return `最多 ${MAX_SHOP_ITEMS} 種`;
+      if (s.shopList.some((w) => !SHOP_BUY.includes(w.name))) return '自動購買只能買' + SHOP_BUY.join('、');
+      if (s.shopList.some((w) => !(w.itemId > 0))) return '請先讀取遊戲資料（找不到物品 ID）';
+      if (new Set(s.shopList.map((w) => w.itemId)).size !== s.shopList.length) return '購物清單有重複的物品';
+      const max = s.shopDeposit ? STORAGE_STACK_MAX : 30000;
+      if (s.shopList.some((w) => !inRange(w.target, 1, max))) return s.shopDeposit ? '目標數量需為 1～50,000（倉庫同一種物品最多 50,000 個）' : '目標數量需為 1～30,000';
+      if (!inRange(s.maxBudgetZeny, 1, 100000000000)) return '購買預算需為 1～1,000 億 Zeny';
+      if (!inRange(s.maxWeightPercent, 5, 89)) return '最大負重需為 5%～89%';
+      return null;
+    }
+    const produceJob = s.job === 'PHARMACY' || s.job === 'HOLY_WATER' || s.job === 'MAKE_ARROWS';
+    if (produceJob && !s.useGameBatch) { const e = extraError(); if (e) return e; }
+    if (produceJob && s.useGameBatch) {
+      if (s.job === 'MAKE_ARROWS' ? (!(s.materialId > 0) || !s.materialName) : (!(s.produceItemId > 0) || !s.produceItemName))
+        return s.job === 'MAKE_ARROWS' ? '請選擇材料' : '請選擇要製作的成品';
+      if (!inRange(s.craftsPerBatch, 1, 10000)) return '每輪數量需為 1～10,000（遊戲一次最多 10,000 個）';
+      if (!inRange(s.maxBatches, 1, 1000)) return '輪數需為 1～1000';
+      return extraError();
+    }
+    switch (s.job) {
+      case 'HOLY_WATER':
+        if (!inRange(s.targetCount, 1, 10000000)) return '目標聖水數量需為 1 以上';
+        if (!inRange(s.materialsPerBatch, 1, 30000)) return '每批空瓶需為 1～30000';
+        if (!inRange(s.buyPerBatch, 1, 30000)) return '每批購買需為 1～30000（遊戲一次最多買 30000 個）';
+        if (!inRange(s.maxBudgetZeny, 0, 2000000000)) return '購買預算不正確';
+        if (s.bottleSource === 'SHOP_ONLY' && !s.buyEnabled) return '「只從商店購買」需要啟用購買';
+        if (!inRange(s.maxWeightPercent, 5, 89)) return '最大負重需為 5%～89%';
+        if (!inRange(s.maxBatches, 1, 1000)) return '最大批次數需為 1～1000';
+        return spError();
+      case 'PHARMACY':
+        if (!(s.produceItemId > 0) || !s.produceItemName) return '請選擇要製作的藥水';
+        if (s.pharmacyExtras.length > 20) return '另外領的材料最多 20 種';
+        if (s.pharmacyBuy) {
+          if (!inRange(s.pharmacyStockTarget, 1, STORAGE_STACK_MAX)) return '商店補貨的目標數量需為 1～50,000（倉庫同一種物品最多 50,000 個）';
+          if (!s.pharmacyBuyNames.length) return '請勾選要到商店買的材料';
+          if (s.pharmacyBuyNames.some((x) => !PHARMACY_BUY.includes(x))) return '商店補貨只能勾選空瓶、藥缽、空試管、空藥瓶';
+          if (!inRange(s.maxBudgetZeny, 1, 100000000000)) return '購買預算需為 1～1,000 億 Zeny';
+        }
+        if (s.pharmacyExtras.some((x) => !String(x.name).trim() || x.name.length > 80 || isCtl(x.name))) return '另外領的材料名稱不正確';
+        if (s.pharmacyExtras.some((x) => !inRange(x.perCraft, 1, 100))) return '另外領的材料：每個用量需為 1～100';
+        if (new Set(s.pharmacyExtras.map((x) => x.name)).size !== s.pharmacyExtras.length) return '另外領的材料重複';
+        if (s.pharmacyExtras.some((x) => x.name === s.produceItemName)) return '另外領的材料不能是要製作的成品';
+        if (!inRange(s.targetCount, 1, 1000000)) return '目標數量需為 1～1,000,000';
+        if (!inRange(s.craftsPerBatch, 1, 1000)) return '每批製作數量需為 1～1000（遊戲一次最多 1000 個）';
+        if (!inRange(s.maxWeightPercent, 5, 89)) return '最大負重需為 5%～89%';
+        if (!inRange(s.maxBatches, 1, 1000)) return '最大批次數需為 1～1000';
+        return spError();
+      case 'PACK_QUIVERS':
+        if (!(s.packArrowId > 0) || !s.packArrowName) return '請選擇要做成箭矢筒的箭矢';
+        if (!inRange(s.targetCount, 1, 100000)) return '目標筒數需為 1 以上';
+        if (!inRange(s.quiversPerBatch, 1, 100)) return '每批筒數需為 1～100（遊戲一次最多 100 筒）';
+        if (!inRange(s.maxBudgetZeny, 0, 2000000000)) return '購買預算不正確';
+        if (!inRange(s.allowBagArrows, 0, 1000000)) return '允許使用的原有箭矢數量不正確';
+        if (!inRange(s.maxWeightPercent, 5, 89)) return '最大負重需為 5%～89%';
+        if (!inRange(s.maxBatches, 1, 1000)) return '最大批次數需為 1～1000';
+        return null;
+      default:
+        if (!(s.materialId > 0) || !s.materialName) return '請選擇材料';
+        if (!(s.targetArrowId > 0)) return '請選擇要計算的箭矢';
+        if (!inRange(s.targetCount, 1, 10000000)) return '目標數量需為 1 以上';
+        if (!inRange(s.materialsPerBatch, 1, 10000)) return '每批材料需為 1～10000';
+        if (!inRange(s.maxWeightPercent, 5, 89)) return '最大負重需為 5%～89%';
+        if (!inRange(s.maxBatches, 1, 1000)) return '最大批次數需為 1～1000';
+        return spError();
+    }
+  }
+
+  function parseBatchEnd(line) {
+    if (!line) return null;
+    const m = /批次製作 (.+?) 結束（([^（）]{1,80})）/.exec(line);
+    if (!m) return null;
+    const reason = m[2].trim();
+    if (!reason || isCtl(reason)) return null;
+    return [m[1].trim(), reason];
+  }
+
+  /** 製作／倉庫／商店操作（craft_ops.js；固定的動作清單）。 */
+  const cpage = {
+    expectedLayout: null,
+    call(op, args) {
+      const a = Object.assign({}, args || {});
+      if (this.expectedLayout === 'classic' || this.expectedLayout === 'float') a.expectLayout = this.expectedLayout;
+      let r;
+      try { r = CRAFT(op, a); } catch (e) { r = null; }
+      return r && typeof r === 'object' ? r : null;
+    },
+    ok: (o) => !!(o && o.ok === true),
+    err: (o) => o == null ? '頁面沒有回應或不在遊戲頁面' : String(o.error || '頁面回應格式不正確').slice(0, 160),
+    act(op, args) { const o = this.call(op, args); return this.ok(o) ? { ok: true, done: !!o.done } : { ok: false, error: this.err(o) }; },
+    status() {
+      const o = this.call('status');
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const sp = +o.sp || 0, maxSp = +o.maxSp || 0, w = +o.weight || 0, wm = +o.weightMax || 0;
+      return { ok: true, page: o.page || '', idle: o.idle || '', sit: o.sit || '', sp: Math.trunc(sp), maxSp: Math.trunc(maxSp), weight: w, weightMax: wm,
+        layout: o.layout || 'classic', pages: Array.isArray(o.pages) ? o.pages.filter((x) => typeof x === 'string') : [], live: o.live || 'live',
+        get livePaused() { return this.live === 'idle'; }, get superseded() { return this.live === 'superseded'; },
+        isOn(p) { return this.page === p || this.pages.includes(p); }, get isFloat() { return this.layout === 'float'; },
+        get spPercent() { return this.maxSp > 0 ? this.sp * 100 / this.maxSp : 0; }, get weightPercent() { return this.weightMax > 0 ? this.weight * 100 / this.weightMax : 0; } };
+    },
+    nav(p) { return this.act('nav', { page: p }); },
+    bi: (o) => o && typeof o === 'object' ? { max: Math.trunc(+o.max || 0), value: Math.trunc(+o.value || 0), disabled: !!o.disabled } : null,
+    job() {
+      const o = this.call('job');
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const rows = (Array.isArray(o.rows) ? o.rows : []).filter((r) => r && typeof r === 'object').map((r) => ({
+        key: String(r.key || ''), name: String(r.name || ''), have: Math.trunc(+r.have || 0),
+        products: (Array.isArray(r.products) ? r.products : []).filter(Array.isArray).map((p) => [typeof p[0] === 'string' ? p[0] : '', Math.trunc(+p[1] || 0)]),
+        max: Math.trunc(+r.max || 0), value: Math.trunc(+r.value || 0), disabled: !!r.disabled, batch: this.bi(r.batch), stored: typeof r.stored === 'number' ? Math.trunc(r.stored) : null }));
+      return { ok: true, hasSkill: !!o.hasSkill, weightBlocked: !!o.weightBlocked, rows, needStorageList: !!o.needStorageList };
+    },
+    craftSet(key, name, qty) { return this.act('craftSet', { key, name, qty }); },
+    craftClick(key, name, qty) { return this.act('craftClick', { key, name, qty }); },
+    storage() {
+      const o = this.call('storage');
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const rows = (a) => (Array.isArray(a) ? a : []).filter((r) => r && typeof r === 'object').map((r) => ({ key: String(r.key || ''), name: String(r.name || ''), qty: Math.trunc(+r.qty || 0),
+        checked: !!r.checked, disabled: !!r.disabled, locked: !!r.locked, inputQty: typeof r.inputQty === 'number' ? Math.trunc(r.inputQty) : null }));
+      const s = { ok: true, canUse: !!o.canUse, deposit: rows(o.deposit), withdraw: rows(o.withdraw), loading: !!o.loading, note: o.note || '',
+        hasSearch: !!o.hasSearch, query: o.query || '', tabAll: !!o.tabAll, dialogOpen: !!o.dialogOpen };
+      s.bagQty = (n) => s.deposit.filter((r) => r.name === n).reduce((a, r) => a + r.qty, 0);
+      s.storedQty = (n) => s.withdraw.filter((r) => r.name === n).reduce((a, r) => a + r.qty, 0);
+      return s;
+    },
+    storageCheck(side, key, name) { return this.act('stCheck', { key, name, side }); },
+    storageQty(side, key, name, qty) { return this.act('stQty', { key, name, side, qty }); },
+    storageRun(side, keys) { return this.act('stRun', { side, keys }); },
+    storageFilter(q) { return this.act('stFilter', { query: q }); },
+    storagePick(side, key, name, qty) { return this.act('stPick', { key, name, side, qty }); },
+    inventory() {
+      const o = this.call('inv');
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const rows = (Array.isArray(o.rows) ? o.rows : []).filter((r) => r && typeof r === 'object').map((r) => ({ key: String(r.key || ''), name: String(r.name || ''),
+        qty: Math.trunc(+r.qty || 0), equipped: !!r.equipped, selected: !!r.selected }));
+      return { ok: true, allTab: !!o.allTab, searchEmpty: !!o.searchEmpty, rows, qty(n) { return rows.filter((r) => r.name === n).reduce((a, r) => a + r.qty, 0); } };
+    },
+    inventorySelect(key, name) { return this.act('invSelect', { key, name }); },
+    quiverSet(arrow, quiver, qty) { return this.act('quiverSet', { arrowName: arrow, quiverName: quiver, qty }); },
+    quiverClick(arrow, quiver, qty) { return this.act('quiverClick', { arrowName: arrow, quiverName: quiver, qty }); },
+    useItem(name) { return this.act('useItem', { name }); },
+    sellSet(name, qty) { return this.act('sellSet', { name, qty }); },
+    sellClick(name, qty) { return this.act('sellClick', { name, qty }); },
+    sit() { return this.act('sit'); },
+    stand() { return this.act('stand'); },
+    resumeLive() { return this.act('resume'); },
+    reload() { return { ok: false, error: 'iPhone 版不能在執行中重新載入遊戲頁面（重新載入會讓腳本重新開始）' }; },
+    produce() {
+      const o = this.call('produce');
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const rows = (Array.isArray(o.rows) ? o.rows : []).filter((r) => r && typeof r === 'object').map((r) => ({
+        key: String(r.key || ''), name: String(r.name || ''), skill: String(r.skill || ''), rate: Math.trunc(+r.rate || 0), rateMax: Math.trunc(+r.rateMax || 0), sp: Math.trunc(+r.sp || 0),
+        mats: (Array.isArray(r.mats) ? r.mats : []).filter(Array.isArray).map((m) => ({ name: typeof m[0] === 'string' ? m[0] : '', qty: Math.trunc(+m[1] || 0), have: Math.trunc(+m[2] || 0) })),
+        max: Math.trunc(+r.max || 0), value: Math.trunc(+r.value || 0), disabled: !!r.disabled, batch: this.bi(r.batch) }));
+      const skipped = (Array.isArray(o.skipped) ? o.skipped : []).slice(0, 20).filter((x) => typeof x === 'string' && x);
+      return { ok: true, hasSection: !!o.hasSection, rows, skipped };
+    },
+    produceSet(key, name, qty) { return this.act('produceSet', { key, name, qty }); },
+    produceClick(key, name, qty) { return this.act('produceClick', { key, name, qty }); },
+    batchEndLine() { const o = this.call('batchEnd'); const l = o && typeof o.line === 'string' ? o.line : ''; return l ? l.slice(0, 300) : null; },
+    produceBatch(arrow) {
+      const o = this.call('batch', { arrow: !!arrow });
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      const opts = o.options && typeof o.options === 'object' ? o.options : null;
+      const opt = (k) => opts && opts[k] && typeof opts[k] === 'object' ? { checked: !!opts[k].checked, disabled: !!opts[k].disabled } : null;
+      return { ok: true, running: !!o.running, name: String(o.name || '').slice(0, 80), remaining: Math.trunc(+o.remaining || 0), made: Math.trunc(+o.made || 0),
+        failed: Math.trunc(+o.failed || 0), stored: Math.trunc(+o.stored || 0), waitSp: !!o.waitSp, optionsPresent: !!(opts && opts.present), noStorage: !!(opts && opts.noStorage),
+        store: opt('store'), fetch: opt('fetch'), buffs: opt('buffs'), quiver: opt('quiver'), quivers: Math.trunc(+o.quivers || 0) };
+    },
+    produceBatchOption(key, value, arrow) { return this.act('batchOpt', { key, value, arrow: !!arrow }); },
+    arrowBatchSet(key, name, qty) { return this.act('arrowBatchSet', { key, name, qty }); },
+    arrowBatchStart(key, name, qty) { return this.act('arrowBatchStart', { key, name, qty }); },
+    arrowStorageList() { return this.act('arrowStorageList'); },
+    produceBatchSet(key, name, qty) { return this.act('batchSet', { key, name, qty }); },
+    produceBatchStart(key, name, qty) { return this.act('batchStart', { key, name, qty }); },
+    whole: (x) => typeof x === 'number' && x >= 0 && x <= 9007199254740991 && Math.floor(x) === x ? x : null,
+    shop(itemId, name) {
+      const o = this.call('shop', { itemId, name });
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      return { ok: true, price: Math.trunc(+o.price || 0), held: Math.trunc(+o.held || 0), value: Math.trunc(+o.value || 0), total: this.whole(o.total),
+        disabled: !!o.disabled, zeny: this.whole(o.zeny), shop: o.shop || '' };
+    },
+    shopPrep(itemId, name, scope) {
+      const o = this.call('shopPrep', { itemId, name, scope });
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      return { ok: true, done: !!o.done, missing: !!o.missing, note: typeof o.shop === 'string' ? o.shop : null };
+    },
+    where() {
+      const o = this.call('where');
+      if (!this.ok(o)) return [null, this.err(o)];
+      const n = o.name;
+      return typeof n === 'string' && n.length >= 1 && n.length <= 60 ? [n, null] : [null, '讀不到地圖名稱'];
+    },
+    travelStep(map) {
+      const o = this.call('travel', { name: map });
+      if (!this.ok(o)) return { ok: false, error: this.err(o) };
+      return { ok: true, done: !!o.done, note: typeof o.note === 'string' ? o.note : null };
+    },
+    shopSet(itemId, name, qty) { return this.act('shopSet', { itemId, name, qty }); },
+    shopBuy(itemId, name, qty, price, total) { return this.act('shopBuy', { itemId, name, qty, price, total }); },
+    async data() {
+      for (let i = 0; i < 75; i++) {
+        const o = this.call('data');
+        if (!this.ok(o)) return [null, this.err(o)];
+        if (o.state === 'ready' && typeof o.data === 'string') return parseCraftData(o.data);
+        await sleep(200);
+      }
+      return [null, '讀取遊戲資料逾時'];
+    },
+  };
+
+  class CraftAbort extends Error {}
+  class CraftStop extends Error { constructor() { super('使用者停止'); } }
+
+  function makeCraftEngine(log, publish, currentCharacter) {
+    const SP_PER_CRAFT = 10, GAP = 400, POLL = 300, ACTION = 8000, RESULT = 15000, SP_POLL = 5000, SP_STALL = 30000, MAX_SP_RETRIES = 2,
+      MAX_RELOADS = 2, RESUME_GAP = 20000, SIT_MAX = 40 * 60000, MAX_FAILURES = 3, MAX_WEIGHT_CYCLES = 200, MAX_RESITS = 2, PER_QUIVER = 500,
+      MAX_SP_RECOVERIES_WITHOUT_CRAFT = 3, TRAVEL = 15000, MAX_SP_DRINKS = 200, GB_POLL = 15000, GB_FIRST_POLL = 3000, GB_FAST_POLLS = 10,
+      GB_REPORT = 5 * 60000, GB_STALL = 60 * 60000, GB_READ_FAILURES = 5, GB_END_TRIES = 4;
+    const clock = () => Date.now();
+    const page = cpage;
+    const E = { running: false, paused: false, progress: newProgress() };
+    let layout = 'classic', stopReason = null, stop = false, s = null, d = null, r = null, mat = '', sat = false, spPotionsGone = false, spDrunk = 0,
+      failures = 0, reloads = 0, lastResume = -1e15, weightCycles = 0, targetArrowsMade = 0, targetQuiversMade = 0, character = '';
+    const loose = new Map(), quivers = new Map();
+    let packPool = 0, allowanceLeft = 0, spent = 0;
+    let hw = null, hwName = '', bottle = '', main = { itemId: 0, qty: 1 }, produceRoom = 0;
+
+    function newProgress() {
+      return { stage: '待機', material: '', withdrawn: 0, consumed: 0, arrowsMade: new Map(), quiversMade: 0, deposited: new Map(), spPercent: 0, weightPercent: 0,
+        craftOk: 0, craftFail: 0, batch: 0, targetDone: 0, bought: 0, zenySpent: 0, depositRuns: 0, targetTotal: 0, roundRemaining: 0, lastStop: '', waiting: false };
+    }
+    const P = () => E.progress;
+    const pub = () => publish(P());
+    const stage = (x) => { P().stage = x; pub(); };
+    const inc = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+    const pct = (x) => { const t = (Math.round(x * 10) / 10).toFixed(1); return t.endsWith('.0') ? t.slice(0, -2) : t; };
+    const anyPos = (m) => [...m.values()].some((v) => v > 0);
+    const mapText = (m) => [...m].map(([k, v]) => `${k} ×${v}`).join('、');
+    const min = (...a) => Math.min(...a);
+
+    // ───────── 執行 ─────────
+
+    async function run(settings, data) {
+      if (E.running) return '已在執行中';
+      E.running = true;
+      stop = false; E.paused = false; sat = false; failures = 0; weightCycles = 0; reloads = 0; lastResume = -1e15; spPotionsGone = false; spDrunk = 0;
+      stopReason = null; layout = 'classic'; page.expectedLayout = null;
+      loose.clear(); quivers.clear(); targetArrowsMade = 0; targetQuiversMade = 0; produceRoom = 0;
+      character = (currentCharacter && currentCharacter()) || '';
+      E.progress = newProgress(); P().targetTotal = settings.targetCount;
+      d = data; s = settings;
+      let reason;
+      try {
+        try { reason = await runCore(); }
+        catch (e) { reason = e instanceof CraftStop ? (stopReason || '使用者停止') : e instanceof CraftAbort ? (e.message || '已停止') : '發生錯誤，已停止：' + (e && e.message || e); }
+        if (sat) {
+          try { await standUp(true); } catch (e) { if (e instanceof CraftAbort) log('⚠ 無法站起：' + e.message); }
+        }
+      } finally {
+        page.expectedLayout = null;
+        E.running = false;
+      }
+      for (const [id, n] of loose) if (n > 0) log(`背包中保留這次做出、尚未存倉的 ${d.name(id)} ×${n}`);
+      for (const [id, n] of quivers) if (n > 0) log(`背包中保留這次做出、尚未存倉的 ${d.name(id)} ×${n}`);
+      P().lastStop = reason; P().stage = '已停止'; P().waiting = false;
+      log('■ ' + reason);
+      pub();
+      return reason;
+    }
+
+    async function runCore() {
+      const v = craftValidate(s);
+      if (v) return v;
+      const st0 = page.status();
+      if (!st0.ok) return st0.error || '無法讀取角色狀態';
+      layout = st0.isFloat ? 'float' : 'classic';
+      page.expectedLayout = layout;
+      if (layout === 'float') {
+        log('介面：新版浮動視窗介面＝遊戲的「測試版」介面（聖水的倉庫領料／SP 恢復／負重／存倉已實機驗證；其他為 ⚠ 實驗性，請先用少量測試）');
+        const shop = (s.job === 'PACK_QUIVERS' && s.packSource === 'SHOP') || (s.job === 'HOLY_WATER' && s.buyEnabled && s.bottleSource !== 'STORAGE_ONLY');
+        if (shop) log('⚠ 新版介面商店購買（城鎮 → 商店與 NPC → 通用商店；沒有就搜尋城鎮商店）是實驗性功能：請先用少量（例如 10 個）測試');
+      } else log('介面：傳統介面');
+      switch (s.job) {
+        case 'PACK_QUIVERS': return runPack();
+        case 'MAKE_ARROWS': if (s.useGameBatch) return runArrowGameBatch(); break;
+        case 'HOLY_WATER': return s.useGameBatch ? runHolyWaterGameBatch() : runHolyWater();
+        case 'PHARMACY': return runPharmacy();
+        case 'SHOPPING': return runShopping();
+      }
+      const recipe = d.recipe(s.materialId);
+      if (!recipe || d.name(s.materialId) !== s.materialName) return `遊戲資料中找不到【${s.materialName}】的箭矢配方`;
+      if (!recipe.make.some((m) => m.itemId === s.targetArrowId)) return `【${s.materialName}】做不出【${d.name(s.targetArrowId)}】`;
+      r = recipe; mat = s.materialName; P().material = mat;
+      const targetQuiverable = d.quiverByArrow.has(s.targetArrowId);
+      if (s.targetQuivers && (!s.makeQuivers || !targetQuiverable)) return `以箭矢筒計算目標時必須開啟「自動做成箭矢筒」，而且【${d.name(s.targetArrowId)}】要能做成箭矢筒`;
+      if (s.makeQuivers && !recipe.make.some((m) => d.quiverByArrow.has(m.itemId))) log(`注意：${recipe.make.map((m) => d.name(m.itemId)).join('、')} 都不能做成箭矢筒，略過箭矢筒`);
+      log(`▶ 開始：${d.recipeText(recipe)}（遊戲資料）`);
+      log(`目標：${d.name(s.targetArrowId)} ${!s.targetQuivers ? '×' + s.targetCount : '做成箭矢筒 ×' + s.targetCount}；每批材料 ${s.materialsPerBatch}；負重上限 ${s.maxWeightPercent}%` +
+        (s.maxWeightPercent >= GAME_CRAFT_WEIGHT_LIMIT ? `（遊戲規定負重 50% 以上不能製作，製作時以 ${effectiveCraftLimit(s)}% 為上限）` : '') +
+        `；SP 低於 ${s.sitBelowPercent}% 坐下、恢復到 ${s.standAtPercent}% 站起`);
+      const st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始自動製作' : '掛機狀態不是「已停止」（停止中或補算中），請稍後再試';
+      const job = await jobPage();
+      if (!job.hasSkill) return '這個角色沒有「製作箭矢」技能（或職業頁沒有顯示「製作箭矢」）';
+      const inv = await inventoryPage();
+      if (!inv.allTab || !inv.searchEmpty) return '請把背包分頁設為「全部」並清空搜尋框';
+      if (s.makeQuivers) for (const p of recipe.make.filter((m) => d.quiverByArrow.has(m.itemId))) {
+        const name = d.name(p.itemId);
+        const rows = inv.rows.filter((x) => x.name === name && !x.equipped);
+        const have = rows.reduce((a, x) => a + x.qty, 0), per = d.quiverByArrow.get(p.itemId).perQuiver;
+        if (rows.length === 1 && have >= 1 && have < per) {
+          loose.set(p.itemId, have);
+          log(`背包原本的【${name}】×${have}（不到 ${per} 支）會和這次做的一起湊滿 ${per} 支做成箭矢筒`);
+        }
+      }
+      const maxBatches = !s.loop ? 1 : s.maxBatches;
+      for (let b = 1; b <= maxBatches; b++) {
+        if (targetReached()) break;
+        await checkpoint();
+        P().batch = b;
+        log(`── 第 ${b} 批 ──`);
+        if (!(await batch())) break;
+      }
+      if (s.autoDeposit && (anyPos(loose) || anyPos(quivers))) {
+        if (s.makeQuivers) await makeQuivers();
+        await deposit('收尾存倉');
+      }
+      const done = targetReached() ? '完成目標' : '結束';
+      const kept = keptForQuivers();
+      if (kept.length) log(`🏹 留在背包湊箭矢筒：${kept.map(([k, v]) => `${d.name(k)} ×${v}`).join('、')}（下次製作湊滿 500 支再做成箭矢筒、存倉）`);
+      return `${done}：${d.name(s.targetArrowId)} 實際製作 ${targetArrowsMade} 支` + (s.makeQuivers ? `、做成箭矢筒 ${targetQuiversMade} 個` : '') +
+        `；消耗【${mat}】${P().consumed} 個；存倉 ${mapText(P().deposited)}`;
+    }
+
+    const targetDone = () => !s.targetQuivers ? targetArrowsMade : targetQuiversMade;
+    const targetReached = () => targetDone() >= s.targetCount;
+
+    function craftsStillNeeded() {
+      const per = r.make.find((m) => m.itemId === s.targetArrowId).qty;
+      const needed = !s.targetQuivers ? s.targetCount - targetArrowsMade : (s.targetCount - targetQuiversMade) * 500 - (loose.get(s.targetArrowId) || 0);
+      return needed <= 0 ? 0 : Math.ceil(needed / per);
+    }
+
+    async function batch() {
+      const want = min(s.materialsPerBatch, craftsStillNeeded());
+      if (want <= 0) return false;
+      const bagMat = await withdraw(want);
+      if (bagMat <= 0) return false;
+      const crafts = min(want, bagMat);
+      let done = 0;
+      while (done < crafts) {
+        await checkpoint();
+        const st = await statusChecked();
+        if (st.idle !== 'idle') throw new CraftAbort('角色開始掛機或狀態改變，已停止自動製作');
+        P().spPercent = st.spPercent; P().weightPercent = st.weightPercent;
+        const floorSp = Math.ceil(st.maxSp * s.sitBelowPercent / 100);
+        const bySp = Math.trunc((st.sp - floorSp) / SP_PER_CRAFT);
+        if (st.sp < SP_PER_CRAFT || bySp < 1) { await recoverSp(st); continue; }
+        const limitW = st.weightMax * effectiveCraftLimit(s) / 100;
+        const net = d.netWeightPerCraft(r);
+        const byWeight = net <= 0 ? 2147483647 : Math.floor((limitW - st.weight) / net + 1e-9);
+        if (byWeight < 1) { await weightCycle(`負重 ${pct(st.weightPercent)}%，下一次製作會超過上限 ${effectiveCraftLimit(s)}%`); continue; }
+        const job = await jobPage();
+        const row = findCraftRow(job);
+        if (!row || row.have <= 0) { log(`背包中已沒有【${mat}】可以製作`); break; }
+        checkGameRecipe(row);
+        const chunk = min(crafts - done, row.have, row.max, bySp, byWeight);
+        if (chunk < 1) throw new CraftAbort('遊戲目前不允許製作（次數上限為 0）');
+        done += await craftChunk(row, chunk);
+        if (targetReached()) break;
+      }
+      if (s.sellArrows.length) await sellArrows(true);
+      if (s.makeQuivers) await makeQuivers();
+      if (s.autoDeposit) await deposit('本批完成，存倉');
+      return !targetReached();
+    }
+
+    // ───────── 領料 ─────────
+
+    async function withdraw(want) {
+      for (;;) {
+        stage('倉庫領料');
+        const { stg, row, stored, bag } = await storageLookup(mat);
+        const need = want - bag;
+        if (need <= 0) { await clearStorageSearch(); log(`背包已有【${mat}】×${bag}，這批不從倉庫領`); return bag; }
+        if (!row) {
+          await clearStorageSearch();
+          if (bag > 0) { log(`倉庫中找不到【${mat}】，用背包裡的 ×${bag}`); return bag; }
+          throw new CraftAbort(P().withdrawn > 0 ? `倉庫材料不足：倉庫的【${mat}】已經用完（這次共領了 ${P().withdrawn} 個）` : notFound(stg, mat));
+        }
+        const st = await statusChecked();
+        const limitW = st.weightMax * effectiveCraftLimit(s) / 100;
+        const mw = d.weight(s.materialId);
+        const oneCraft = Math.max(0, d.netWeightPerCraft(r));
+        const byWeight = mw <= 0 ? 2147483647 : Math.floor((limitW - st.weight - oneCraft) / mw + 1e-9);
+        if (byWeight < 1) { await clearStorageSearch(); await weightCycle('負重已到上限，先存倉才能領料'); continue; }
+        const take = min(need, stored, byWeight);
+        if (take < need) log(take === stored ? `倉庫只有【${mat}】×${stored}，少於需要的 ${need}，這批只領 ${take} 個` : `受負重上限限制，這批只領 ${take} 個`);
+        await withdrawExact(mat, row, take, stored, bag);
+        P().withdrawn += take;
+        log(`✅ 從倉庫領出【${mat}】×${take}（背包現在 ${bag + take}，已核對）`);
+        pub();
+        return bag + take;
+      }
+    }
+
+    async function storageLookup(name) {
+      const stg = await storagePage(name);
+      if (!stg.canUse) throw new CraftAbort('這裡不能使用倉庫（要在有卡普拉服務的城鎮）');
+      const rows = stg.withdraw.filter((x) => x.name === name);
+      if (rows.length > 1) throw new CraftAbort(`倉庫中有 ${rows.length} 格【${name}】，無法確定要取哪一格`);
+      if (rows.length === 1 && rows[0].locked) throw new CraftAbort(`倉庫中的【${name}】已上鎖`);
+      const row = rows[0] && rows[0].qty > 0 ? rows[0] : null;
+      return { stg, row, stored: row ? row.qty : 0, bag: stg.bagQty(name) };
+    }
+
+    function notFound(stg, name) {
+      const similar = stg.withdraw.slice(0, 6).map((x) => `${x.name} ×${x.qty}`);
+      const seen = similar.length ? `搜尋結果只有：${similar.join('、')}` : stg.note ? `遊戲顯示：${stg.note}` : '搜尋結果是空的';
+      return `倉庫中找不到名稱完全相同的【${name}】（${seen}），背包也沒有`;
+    }
+
+    async function withdrawExact(name, row, take, stored, bag) {
+      const stg = page.storage();
+      if (stg.ok && stg.withdraw.some((x) => x.checked && x.key !== row.key)) throw new CraftAbort('倉庫中有其他已勾選要取出的物品，請先按「全部取消」');
+      await pick('withdraw', row, name, take);
+      await act('倉庫取出', () => page.storageRun('withdraw', [row.key]));
+      P().waiting = true; pub();
+      let res;
+      try { res = await waitStorage('等待取出結果', RESULT, (x) => !x.loading && x.storedQty(name) !== stored); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`倉庫取出失敗：按下「取出」後倉庫的【${name}】數量沒有變化（可能是背包格數、負重或 Zeny 不夠付倉庫費），已停止`); throw e; }
+      finally { P().waiting = false; }
+      const got = stored - res.storedQty(name);
+      if (got !== take) throw new CraftAbort(`倉庫的【${name}】減少 ${got}，與要領取的 ${take} 不同，已停止`);
+      await clearStorageSearch();
+      const bagAfter = (await inventoryPage()).qty(name);
+      if (bagAfter - bag !== take) throw new CraftAbort(`倉庫取出成功，但背包的【${name}】只增加 ${bagAfter - bag}（應增加 ${take}），已停止`);
+    }
+
+    async function pick(side, row, name, qty) {
+      const verb = side === 'deposit' ? '存入' : '領取';
+      const rows = (x) => side === 'deposit' ? x.deposit : x.withdraw;
+      if (layout === 'float') {
+        for (let i = 0; i < 8; i++) {
+          const x = page.storage();
+          if (!x.ok) throw new CraftAbort(x.error || '無法讀取倉庫');
+          const cur = rows(x).find((y) => y.key === row.key);
+          if (!cur) throw new CraftAbort(`倉庫畫面中找不到【${name}】（畫面已重新整理？），已停止`);
+          if (cur.checked && cur.inputQty === qty && !x.dialogOpen) return;
+          if (stop) throw new CraftStop();
+          await sleep(GAP);
+          const a = page.storagePick(side, row.key, row.name, qty);
+          if (!a.ok) throw new CraftAbort(`選取【${name}】失敗：${a.error}`);
+          await sleep(POLL);
+        }
+        throw new CraftAbort(`新版介面：無法把【${name}】的${verb}數量設定為 ${qty}，已停止`);
+      }
+      await act(`勾選【${name}】`, () => page.storageCheck(side, row.key, row.name));
+      let s1;
+      try { s1 = await waitStorage('勾選', ACTION, (x) => rows(x).some((y) => y.key === row.key && y.checked)); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`找到【${name}】，但勾選沒有成功，已停止`); throw e; }
+      const cr = rows(s1).find((y) => y.key === row.key);
+      if (qty < cr.qty) {
+        await act(`設定【${name}】的${verb}數量`, () => page.storageQty(side, row.key, row.name, qty));
+        try { await waitStorage('設定數量', ACTION, (x) => rows(x).some((y) => y.key === row.key && y.inputQty === qty)); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`找到【${name}】，但無法把${verb}數量設定為 ${qty}，已停止`); throw e; }
+      }
+    }
+
+    async function clearStorageSearch() {
+      const st = page.status();
+      if (!st.ok || !st.isOn('storage')) return;
+      const stg = page.storage();
+      if (stg.ok && stg.query) {
+        await act('清除倉庫搜尋', () => page.storageFilter(''));
+        await waitStorage('清除倉庫搜尋', ACTION, (x) => !x.query);
+      }
+    }
+
+    // ───────── 製作箭矢 ─────────
+
+    function findCraftRow(job) {
+      const rows = job.rows.filter((x) => x.key === String(s.materialId));
+      if (rows.length > 1) throw new CraftAbort('「製作箭矢」中有重複的材料，已停止');
+      if (rows.length === 1 && rows[0].name !== mat) throw new CraftAbort(`「製作箭矢」中的材料名稱與設定不同（${rows[0].name}），已停止`);
+      return rows[0] || null;
+    }
+
+    function checkGameRecipe(row) {
+      const g = row.products.map((p) => `${p[0]} ×${p[1]}`).join('、');
+      const data = r.make.map((m) => `${d.name(m.itemId)} ×${m.qty}`).join('、');
+      if (g !== data) throw new CraftAbort(`遊戲畫面的配方（${g}）與遊戲資料（${data}）不同，已停止`);
+    }
+
+    async function craftChunk(row0, chunk0) {
+      stage('製作箭矢');
+      const before = await inventoryPage();
+      const beforeQty = new Map(r.make.map((m) => [m.itemId, before.qty(d.name(m.itemId))]));
+      const row = findCraftRow(await jobPage());
+      if (!row) throw new CraftAbort(`「製作箭矢」中找不到【${mat}】`);
+      const have = row.have;
+      const chunk = min(chunk0, min(have, row.max));
+      if (chunk < 1) return 0;
+      await act('設定製作次數', () => page.craftSet(row.key, row.name, chunk));
+      await waitJob('設定製作次數', ACTION, (j) => { const x = findCraftRow(j); return !!x && x.value === chunk; });
+      log(`製作【${mat}】×${chunk}…`);
+      await act('按下製作', () => page.craftClick(row.key, row.name, chunk));
+      P().waiting = true; pub();
+      let after = await waitJobOrNull(RESULT, (j) => { const x = findCraftRow(j); return (x ? x.have : 0) <= have - chunk; });
+      P().waiting = false;
+      if (!after) after = page.job();
+      const nowHave = after.ok ? ((findCraftRow(after) || {}).have || 0) : have;
+      const used = have - nowHave;
+      if (used <= 0) {
+        P().craftFail++;
+        if (++failures >= MAX_FAILURES) throw new CraftAbort('連續多次按下製作都沒有結果，已停止');
+        log(`⚠ 製作沒有結果（第 ${failures} 次），稍後重試`);
+        pub();
+        return 0;
+      }
+      failures = 0;
+      P().craftOk++;
+      P().consumed += used;
+      const inv = await inventoryPage();
+      for (const p of r.make) {
+        const n = d.name(p.itemId);
+        const delta = inv.qty(n) - beforeQty.get(p.itemId);
+        const expect = used * p.qty;
+        if (delta < 0) throw new CraftAbort(`製作後【${n}】反而減少，已停止`);
+        if (delta !== expect) log(`⚠ 【${n}】實際增加 ${delta}，與配方計算的 ${expect} 不同（以實際為準）`);
+        inc(loose, p.itemId, delta);
+        inc(P().arrowsMade, n, delta);
+        if (p.itemId === s.targetArrowId) targetArrowsMade += delta;
+      }
+      P().targetDone = targetDone();
+      log(`✅ 用掉【${mat}】×${used}，做出 ${r.make.map((m) => `${d.name(m.itemId)} ×${inv.qty(d.name(m.itemId)) - beforeQty.get(m.itemId)}`).join('、')}`);
+      pub();
+      return used;
+    }
+
+    // ───────── SP 恢復 ─────────
+
+    async function recoverSp(st0) {
+      let st = st0;
+      if (s.useSpPotions && !spPotionsGone) {
+        const before = st.sp;
+        await drinkSp();
+        const after = await statusChecked();
+        if (after.sp > before) return;
+        st = after;
+      }
+      if (!s.autoSit) throw new CraftAbort(`SP 不足（${st.sp}/${st.maxSp}），沒有開啟自動坐下`);
+      if (st.weightPercent >= GAME_CRAFT_WEIGHT_LIMIT) {
+        if (!anyPos(loose) && !anyPos(quivers)) throw new CraftAbort(`負重 ${pct(st.weightPercent)}%：50% 以上 SP 不會自然回復，而且沒有這次做出的成品可以存，已停止`);
+        await weightCycle(`負重 ${pct(st.weightPercent)}%：50% 以上 SP 不會自然回復，先存倉`);
+        st = await statusChecked();
+        if (st.weightPercent >= GAME_CRAFT_WEIGHT_LIMIT) throw new CraftAbort('存倉後負重仍在 50% 以上，SP 不會自然回復，已停止');
+      }
+      log(`⏸ SP 不足，暫停製作：目前 SP ${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%），低於 ${s.sitBelowPercent}% 或不夠製作`);
+      stage('坐下恢復 SP');
+      await nav('console');
+      st = await sitDown();
+      log(`⌛ 等待 SP 恢復到 ${s.standAtPercent}%（每 ${SP_POLL / 1000} 秒檢查；${SP_STALL / 1000} 秒沒有增加會自動處理）`);
+      const start = clock();
+      let lastGain = clock(), lastReport = clock(), best = st.sp, retries = 0, resits = 0;
+      for (;;) {
+        if (stop) throw new CraftStop();
+        if (st.idle !== 'idle') throw new CraftAbort('坐下期間角色開始掛機，已停止自動製作');
+        P().spPercent = st.spPercent; pub();
+        if (st.spPercent >= s.standAtPercent) break;
+        if (clock() - start > SIT_MAX) throw new CraftAbort('坐下恢復 SP 時間過長（超過 40 分鐘），已停止');
+        if (clock() - lastGain > SP_STALL) {
+          retries++;
+          log(`⚠ SP 恢復異常：${SP_STALL / 1000} 秒沒有增加（SP ${st.sp}/${st.maxSp}）；自動重試第 ${retries}／${MAX_SP_RETRIES} 次`);
+          if (retries > MAX_SP_RETRIES) throw new CraftAbort(`SP 恢復異常：重新坐下後 SP 仍沒有增加（${st.sp}/${st.maxSp}），已暫停製作。請確認角色在城鎮、負重低於 50%、沒有爆氣等禁止回復的狀態`);
+          if (retries === 1) {
+            log('↻ 重新坐下（站起後再坐下，讓遊戲重新送出坐下並更新角色狀態）');
+            await standUp(false);
+            st = await sitDown();
+          } else if (reloads < MAX_RELOADS) {
+            const a = page.reload();
+            throw new CraftAbort(`SP 恢復異常（重新坐下後仍沒有增加，SP ${st.sp}/${st.maxSp}）；${a.error}。請手動重新整理頁面、回到角色後再開始`);
+          } else throw new CraftAbort(`SP 恢復異常，為避免反覆刷新已暫停製作（SP ${st.sp}/${st.maxSp}）`);
+          lastGain = clock();
+          best = Math.max(best, st.sp);
+          continue;
+        }
+        await sleep(SP_POLL);
+        st = await statusChecked();
+        if (st.sit !== 'sitting') {
+          if (st.spPercent >= s.standAtPercent) { log(`ℹ 角色已經站起（SP 恢復後遊戲自動站起），SP ${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%）已達目標 ${s.standAtPercent}%`); break; }
+          if (st.sit === 'standing' && st.idle === 'idle' && ++resits <= MAX_RESITS) {
+            log(`⚠ 角色已經站起，但 SP 只有 ${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%），還沒到 ${s.standAtPercent}%：重新坐下（第 ${resits}／${MAX_RESITS} 次）`);
+            st = await sitDown(); lastGain = clock(); continue;
+          }
+          throw new CraftAbort('角色已經不是坐下狀態（可能被手動站起或開始其他動作），已停止');
+        }
+        if (st.sp > best) {
+          best = st.sp; lastGain = clock();
+          if (clock() - lastReport >= 30000) { lastReport = clock(); log(`SP 恢復進度：${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%／目標 ${s.standAtPercent}%）`); }
+        }
+      }
+      log(`✅ SP 恢復完成：${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%）`);
+      await standUp(false);
+      log('▶ 站起，繼續製作');
+    }
+
+    async function sitDown() {
+      await nav('console');
+      let st = await statusChecked();
+      if (st.sit !== 'sitting') {
+        if (st.sit !== 'standing') throw new CraftAbort('無法坐下（只能在城鎮、停止掛機時坐下）');
+        log('🪑 正在執行坐下');
+        await act('坐下', () => page.sit());
+        st = await waitStatus('確認坐下', false, (x) => x.sit === 'sitting');
+        log('已確認坐下狀態');
+      }
+      sat = true;
+      return st;
+    }
+
+    async function standUp(ignoreStop) {
+      await nav('console', ignoreStop);
+      const st = await statusChecked();
+      if (st.sit === 'sitting') {
+        await act('站起', () => page.stand(), ignoreStop);
+        await waitStatus('確認站起', ignoreStop, (x) => x.sit === 'standing');
+      }
+      sat = false;
+    }
+
+    // ───────── 負重：箭矢筒＋存倉 ─────────
+
+    async function weightCycle(why, roomNeeded) {
+      if (++weightCycles > MAX_WEIGHT_CYCLES) throw new CraftAbort('存倉次數超過上限，已停止');
+      log('⏸ ' + why);
+      const before = await statusChecked();
+      if (!anyPos(loose) && !anyPos(quivers)) throw new CraftAbort(`負重 ${pct(before.weightPercent)}% 已達上限，但背包中沒有這次做出的成品可以存（其他物品不會動），請整理背包後再試`);
+      const sell = s.job === 'MAKE_ARROWS' && s.sellArrows.length > 0;
+      if (!s.autoDeposit && !s.makeQuivers && !sell) throw new CraftAbort(`負重 ${pct(before.weightPercent)}% 已達上限，沒有開啟自動存倉`);
+      if (sell) await sellArrows(true);
+      if (s.makeQuivers) await makeQuivers();
+      if (s.autoDeposit) await deposit('負重到上限，存倉');
+      const after = await statusChecked();
+      if (after.weight >= before.weight - 1e-9) throw new CraftAbort(`存倉後負重沒有下降（${pct(after.weightPercent)}%），已停止`);
+      const limitW = after.weightMax * effectiveCraftLimit(s) / 100;
+      const room = roomNeeded != null ? roomNeeded : (s.job === 'HOLY_WATER' || s.job === 'PHARMACY') ? produceRoom : Math.max(d.netWeightPerCraft(r), d.weight(s.materialId));
+      if (after.weight + room > limitW + 1e-9) throw new CraftAbort(`存倉後負重仍然太高（${pct(after.weightPercent)}%），無法繼續製作；請整理背包`);
+      log(`✅ 負重 ${pct(before.weightPercent)}% → ${pct(after.weightPercent)}%，回到職業頁繼續製作`);
+      P().weightPercent = after.weightPercent;
+      pub();
+    }
+
+    const keptForQuivers = () => (s.makeQuivers && s.job === 'MAKE_ARROWS') ? [...loose].filter(([k, v]) => v > 0 && d.quiverByArrow.has(k)) : [];
+
+    async function makeQuivers() {
+      for (const p of r.make) {
+        const q = d.quiverByArrow.get(p.itemId);
+        if (!q) continue;
+        for (;;) {
+          await checkpoint();
+          let n = min(100, Math.trunc((loose.get(p.itemId) || 0) / q.perQuiver));
+          if (n < 1) break;
+          stage('做成箭矢筒');
+          const arrow = d.name(p.itemId), quiver = d.name(q.quiverId);
+          const inv = await inventoryPage();
+          const rows = inv.rows.filter((x) => x.name === arrow);
+          if (rows.length !== 1) throw new CraftAbort(`背包中有 ${rows.length} 列【${arrow}】，無法確定要做成箭矢筒的是哪一列`);
+          const arrowsBefore = rows[0].qty, quiversBefore = inv.qty(quiver);
+          n = min(n, Math.trunc(arrowsBefore / q.perQuiver));
+          if (n < 1) break;
+          const nn = n;
+          if (!rows[0].selected) {
+            await act('點選箭矢', () => page.inventorySelect(rows[0].key, arrow));
+            await waitInv('點選箭矢', ACTION, (i) => i.rows.some((x) => x.key === rows[0].key && x.selected));
+          }
+          await actRetry('輸入箭矢筒數量', () => page.quiverSet(arrow, quiver, nn));
+          await sleep(POLL);
+          await act('做成' + quiver, () => page.quiverClick(arrow, quiver, nn));
+          const after = await waitInv('等待' + quiver, RESULT, (x) => x.qty(quiver) >= quiversBefore + nn);
+          const madeQ = after.qty(quiver) - quiversBefore, usedArrows = arrowsBefore - after.qty(arrow);
+          if (madeQ !== n || usedArrows !== n * q.perQuiver) throw new CraftAbort(`箭矢筒結果與預期不同（${quiver} +${madeQ}、${arrow} −${usedArrows}），已停止`);
+          inc(loose, p.itemId, -usedArrows);
+          inc(quivers, q.quiverId, madeQ);
+          P().quiversMade += madeQ;
+          if (p.itemId === s.targetArrowId) targetQuiversMade += madeQ;
+          P().targetDone = targetDone();
+          log(`✅ ${arrow} ×${usedArrows} 做成 ${quiver} ×${madeQ}`);
+          pub();
+        }
+      }
+    }
+
+    async function deposit(why) {
+      const keep = new Set(keptForQuivers().map((e) => e[0]));
+      const items = [...[...loose].filter(([k, v]) => v > 0 && !keep.has(k)), ...[...quivers].filter(([, v]) => v > 0)];
+      if (!items.length) return;
+      await checkpoint();
+      stage('存倉');
+      log(`${why}：${items.map(([id, n]) => `${d.name(id)} ×${n}`).join('、')}`);
+      const stg = await storagePage('');
+      if (!stg.canUse) throw new CraftAbort('這裡不能使用倉庫，無法存倉');
+      if (stg.deposit.some((x) => x.checked)) throw new CraftAbort('背包中有其他已勾選要存入的物品，請先按「全部取消」');
+      const plan = [];
+      for (const [id, outstanding] of items) {
+        const name = d.name(id);
+        const rows = stg.deposit.filter((x) => x.name === name);
+        if (!rows.length) { log(`⚠ 【${name}】不在可存入的清單（可能是裝在箭矢欄），這次不存`); continue; }
+        if (rows.length > 1) throw new CraftAbort(`背包中有 ${rows.length} 列【${name}】，無法確定要存哪一列`);
+        if (rows[0].locked) { log(`⚠ 【${name}】已上鎖，不存`); continue; }
+        const qty = min(outstanding, rows[0].qty);
+        if (qty < 1) continue;
+        plan.push({ id, name, row: rows[0], qty, bagBefore: stg.bagQty(name), storedBefore: stg.storedQty(name) });
+      }
+      if (!plan.length) return;
+      for (const x of plan) await pick('deposit', x.row, x.name, x.qty);
+      await act('存入', () => page.storageRun('deposit', plan.map((x) => x.row.key)));
+      const res = await waitStorage('等待存倉結果', RESULT, (st) => !st.loading && plan.every((x) => st.bagQty(x.name) <= x.bagBefore - x.qty));
+      for (const x of plan) {
+        const bagDelta = x.bagBefore - res.bagQty(x.name), storeDelta = res.storedQty(x.name) - x.storedBefore;
+        if (bagDelta !== x.qty || (storeDelta !== x.qty && !(await storageGainConfirmed(x.name, x.qty, x.storedBefore))))
+          throw new CraftAbort(`存倉結果與預期不同（${x.name}：背包 −${bagDelta}、倉庫 +${storeDelta}，預期 ${x.qty}），已停止`);
+        if (loose.has(x.id)) inc(loose, x.id, -x.qty); else inc(quivers, x.id, -x.qty);
+        inc(P().deposited, x.name, x.qty);
+      }
+      P().depositRuns++;
+      log(`✅ 已存倉：${plan.map((x) => `${x.name} ×${x.qty}`).join('、')}（已核對背包與倉庫數量）`);
+      pub();
+    }
+
+    // ───────── 箭矢筒工作 ─────────
+
+    async function runPack() {
+      const arrow = d.name(s.packArrowId);
+      if (arrow !== s.packArrowName) return `遊戲資料中找不到【${s.packArrowName}】`;
+      const q = d.quiverByArrow.get(s.packArrowId);
+      if (!q) return `遊戲資料中【${arrow}】沒有箭矢筒，無法做成箭矢筒`;
+      if (q.perQuiver !== 500) return `【${arrow}】的箭矢筒不是每筒 500 支（遊戲資料 ${q.perQuiver}），已停止`;
+      const quiver = d.name(q.quiverId);
+      P().material = arrow;
+      packPool = 0; allowanceLeft = s.allowBagArrows; spent = 0;
+      const aw = d.weight(s.packArrowId), qw = d.weight(q.quiverId);
+      log(`▶ 開始：${arrow} 每 ${q.perQuiver} 支做成 1 個${quiver}（遊戲資料：${arrow} 每支重 ${aw.toFixed(2)}、${quiver} 重 ${qw.toFixed(2)}）`);
+      log(`目標 ${quiver} ×${s.targetCount}；來源：${s.packSource === 'SHOP' ? `商店購買（預算 ${nf(s.maxBudgetZeny)} Zeny）` : '倉庫領取'}；每批最多 ${s.quiversPerBatch} 筒；負重上限 ${s.maxWeightPercent}%；允許使用原有${arrow} ${s.allowBagArrows} 支`);
+      let st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始' : '掛機狀態不是「已停止」，請稍後再試';
+      const inv = await inventoryPage();
+      if (!inv.allTab || !inv.searchEmpty) return '請把背包分頁設為「全部」並清空搜尋框';
+      if (inv.rows.filter((x) => x.name === arrow).length > 1) return `背包中有多列【${arrow}】，無法可靠識別，已停止`;
+      const maxBatches = !s.loop ? 1 : s.maxBatches;
+      let b = 1;
+      while (b <= maxBatches && targetQuiversMade < s.targetCount) {
+        await checkpoint();
+        P().batch = b;
+        log(`── 第 ${b} 批 ──`);
+        let k = min(s.quiversPerBatch, s.targetCount - targetQuiversMade);
+        st = await statusChecked();
+        const limitW = st.weightMax * s.maxWeightPercent / 100;
+        const byWeight = Math.floor((limitW - st.weight + packPool * aw) / (q.perQuiver * aw) + 1e-9);
+        if (byWeight < 1) {
+          if (anyPos(quivers) && s.autoDeposit) { await packWeightCycle(`負重 ${pct(st.weightPercent)}%，再取得 ${q.perQuiver} 支會超過上限 ${s.maxWeightPercent}%`); continue; }
+          throw new CraftAbort(`負重 ${pct(st.weightPercent)}% 已接近上限 ${s.maxWeightPercent}%，無法再取得箭矢（其他物品不會動），已停止`);
+        }
+        if (byWeight < k) { log(`受負重上限限制，這批只做 ${byWeight} 筒`); k = byWeight; }
+        let need = k * q.perQuiver - packPool;
+        let fromBag = min(Math.max(0, need), allowanceLeft);
+        if (fromBag > 0) {
+          const bagNow = (await inventoryPage()).qty(arrow);
+          fromBag = min(fromBag, Math.max(0, bagNow - packPool));
+          if (fromBag > 0) { allowanceLeft -= fromBag; packPool += fromBag; need -= fromBag; log(`使用背包原有的${arrow} ${fromBag} 支（允許額度剩 ${allowanceLeft}）`); }
+        }
+        if (need > 0) {
+          const got = s.packSource === 'SHOP' ? await buyArrows(arrow, need) : await withdrawArrows(arrow, need);
+          packPool += got;
+          if (got < need) {
+            k = Math.trunc(packPool / q.perQuiver);
+            if (k < 1) throw new CraftAbort(`${arrow}不足 ${q.perQuiver} 支，無法做成箭矢筒`);
+            log(`這批只做 ${k} 筒`);
+          }
+        }
+        await packQuivers(arrow, q, k);
+        if (s.autoDeposit) await deposit('本批完成，存倉');
+        st = await statusChecked();
+        log(`負重 ${pct(st.weightPercent)}%`);
+        b++;
+      }
+      if (s.autoDeposit && anyPos(quivers)) await deposit('收尾存倉');
+      if (packPool > 0) log(`背包中保留這次取得、未做成筒的${arrow} ${packPool} 支`);
+      const done = targetQuiversMade >= s.targetCount;
+      return `${done ? '完成目標' : '結束'}：做成${quiver} ${targetQuiversMade} 個` +
+        (s.packSource === 'SHOP' ? `；購買${arrow} ${P().bought} 支、花費 ${nf(spent)} Zeny` : `；從倉庫領取${arrow} ${P().withdrawn} 支`) +
+        `；存倉 ${mapText(P().deposited)}`;
+    }
+
+    async function packWeightCycle(why) {
+      if (++weightCycles > MAX_WEIGHT_CYCLES) throw new CraftAbort('存倉次數超過上限，已停止');
+      log('⏸ ' + why);
+      const before = await statusChecked();
+      await deposit('負重到上限，存倉');
+      const after = await statusChecked();
+      if (after.weight >= before.weight - 1e-9) throw new CraftAbort(`存倉後負重沒有下降（${pct(after.weightPercent)}%），已停止`);
+      log(`✅ 負重 ${pct(before.weightPercent)}% → ${pct(after.weightPercent)}%，繼續下一批`);
+    }
+
+    async function buyArrows(arrow, need) {
+      const [got, why] = await buyItem(s.packArrowId, arrow, need, (n) => Math.trunc((packPool + n) / PER_QUIVER) * PER_QUIVER - packPool);
+      if (got < 1) throw new CraftAbort(`${why}，不夠再做 1 筒，不再購買`);
+      return got;
+    }
+
+    async function buyItem(itemId, name, need, round) {
+      stage('商店購買');
+      await nav('shop');
+      await shopPrep(itemId, name);
+      let shop;
+      try { shop = await waitShop(itemId, name, '讀取商店', ACTION, () => true); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort('商店無法使用：' + e.message); throw e; }
+      const price = shop.price;
+      if (price <= 0) throw new CraftAbort('讀不到商品單價');
+      if (shop.zeny == null) throw new CraftAbort('讀不到持有 Zeny');
+      const zeny = shop.zeny;
+      const budgetLeft = s.maxBudgetZeny - spent;
+      const byBudget = Math.max(0, min(2147483647, Math.floor(budgetLeft / price)));
+      const byZeny = min(2147483647, Math.floor(zeny / price));
+      let qty = min(need, byBudget, byZeny, 30000);
+      let why = '';
+      if (qty < need) {
+        why = qty === byBudget ? `購買預算剩 ${nf(Math.max(0, budgetLeft))} Zeny` : qty === byZeny ? `持有 Zeny 只有 ${nf(zeny)}` : '遊戲一次最多買 30000 個';
+        if (round) qty = round(qty);
+        if (qty < 1) return [0, `${why}（單價 ${price}）`];
+        log(`這次只買 ${qty} 個${name}（${why}）`);
+      }
+      const total = qty * price;
+      const heldBefore = shop.held;
+      const qq = qty;
+      await act('輸入購買數量', () => page.shopSet(itemId, name, qq));
+      await waitShop(itemId, name, '輸入購買數量', ACTION, (x) => x.value === qq && x.total === total);
+      log(`購買${name} ×${qty}（單價 ${price}、共 ${nf(total)} Zeny）`);
+      await act('購買', () => page.shopBuy(itemId, name, qq, price, total));
+      P().waiting = true; pub();
+      let after;
+      try { after = await waitShop(itemId, name, '等待購買結果', RESULT, (x) => x.held !== heldBefore); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`商店購買失敗或結果不明：按下購買後 ${RESULT / 1000} 秒內背包的${name}沒有變化；為避免重複扣款不再購買，請到遊戲中確認`); throw e; }
+      finally { P().waiting = false; }
+      const got = after.held - heldBefore;
+      const paid = after.zeny != null ? zeny - after.zeny : -1;
+      if (got !== qty || paid !== total) throw new CraftAbort(`購買結果與預期不同（${name} +${got}、Zeny −${paid}，預期 +${qty}、−${total}），已停止`);
+      spent += total;
+      P().bought += got;
+      P().zenySpent = spent;
+      log(`✅ 購買成功${shop.shop ? `（${shop.shop}）` : ''}：${name} #${itemId} +${got}、Zeny −${nf(total)}（本次累計 ${nf(spent)}／預算 ${nf(s.maxBudgetZeny)}）`);
+      pub();
+      return [got, why];
+    }
+
+    async function withdrawArrows(arrow, need) {
+      stage('倉庫領取');
+      const bag = (await inventoryPage()).qty(arrow);
+      const { stg, row, stored } = await storageLookup(arrow);
+      if (!row) { await clearStorageSearch(); throw new CraftAbort(notFound(stg, arrow).replace('，背包也沒有', '')); }
+      if (stg.withdraw.some((x) => x.checked)) throw new CraftAbort('倉庫中有其他已勾選要取出的物品，請先按「全部取消」');
+      let take = min(need, stored);
+      if (take < need) {
+        take = Math.trunc((packPool + take) / PER_QUIVER) * PER_QUIVER - packPool;
+        if (take < 1) { await clearStorageSearch(); throw new CraftAbort(`倉庫的【${arrow}】只剩 ${stored} 支，不夠再做 1 筒`); }
+        log(`倉庫只剩 ${stored} 支，這次領 ${take} 支`);
+      }
+      await withdrawExact(arrow, row, take, stored, bag);
+      P().withdrawn += take;
+      log(`✅ 從倉庫領出${arrow} ×${take}（已核對）`);
+      pub();
+      return take;
+    }
+
+    async function packQuivers(arrow, q, k0) {
+      const quiver = d.name(q.quiverId);
+      let k = min(k0, Math.trunc(packPool / q.perQuiver));
+      while (k > 0) {
+        await checkpoint();
+        stage('做成箭矢筒');
+        const n = min(k, 100);
+        const inv = await inventoryPage();
+        const rows = inv.rows.filter((x) => x.name === arrow);
+        if (rows.length !== 1) throw new CraftAbort(`背包中有 ${rows.length} 列【${arrow}】，無法可靠識別，已停止`);
+        const arrowsBefore = rows[0].qty, quiversBefore = inv.qty(quiver);
+        if (arrowsBefore < n * q.perQuiver) throw new CraftAbort(`背包中的${arrow}（${arrowsBefore}）少於預期，已停止`);
+        if (!rows[0].selected) {
+          await act('點選' + arrow, () => page.inventorySelect(rows[0].key, arrow));
+          await waitInv('點選' + arrow, ACTION, (i) => i.rows.some((x) => x.key === rows[0].key && x.selected));
+        }
+        await actRetry('輸入箭矢筒數量（筒數）', () => page.quiverSet(arrow, quiver, n));
+        await sleep(POLL);
+        await act('做成' + quiver, () => page.quiverClick(arrow, quiver, n));
+        let after;
+        try { after = await waitInv('等待' + quiver, RESULT, (x) => x.qty(quiver) !== quiversBefore); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`按下「做成${quiver}」後背包沒有變化，結果不明，已停止（不重複送出）`); throw e; }
+        const made = after.qty(quiver) - quiversBefore, used = arrowsBefore - after.qty(arrow);
+        if (made !== n || used !== n * q.perQuiver) throw new CraftAbort(`箭矢筒結果與預期不同（${quiver} +${made}、${arrow} −${used}，預期 +${n}、−${n * q.perQuiver}），已停止`);
+        packPool -= used;
+        inc(quivers, q.quiverId, made);
+        targetQuiversMade += made;
+        P().quiversMade += made;
+        P().targetDone = targetQuiversMade;
+        log(`✅ ${arrow} ×${used} 做成 ${quiver} ×${made}（已核對）`);
+        pub();
+        k -= n;
+      }
+    }
+
+    async function shopPrep(itemId, name) {
+      let a = await shopPrepScope(itemId, name, 'general');
+      if (a.missing) {
+        log(`通用商店沒有賣【${name} #${itemId}】，改用「搜尋本城所有商店」找城鎮商店`);
+        a = await shopPrepScope(itemId, name, 'town');
+      }
+      if (!a.done) throw new CraftAbort(`商店一直沒有顯示【${name} #${itemId}】的購買欄，已停止`);
+      if (a.note) log(`在「${a.note}」找到【${name} #${itemId}】`);
+    }
+
+    async function shopPrepScope(itemId, name, scope) {
+      for (let i = 0; i < 6; i++) {
+        if (stop) throw new CraftStop();
+        await sleep(GAP);
+        const a = page.shopPrep(itemId, name, scope);
+        if (!a.ok) {
+          const e = a.error || '商店無法使用';
+          throw new CraftAbort(e.startsWith('目前所在城鎮沒有販售') ? e : '商店無法使用：' + e);
+        }
+        if (a.done || a.missing) return a;
+        await sleep(POLL);
+      }
+      return { ok: true, done: false, missing: false, note: null };
+    }
+
+    const waitShop = (itemId, name, what, timeout, ok) => waitFor(() => page.shop(itemId, name), ok, (x) => x.ok, (x) => x.error, what, timeout);
+
+    // ───────── 聖水／配藥 ─────────
+
+    function setProduce(rec) {
+      hw = rec;
+      hwName = d.name(rec.item);
+      main = rec.consumed[0];
+      if (!main) throw new CraftAbort(`【${hwName}】的配方沒有會消耗的材料，與預期不同，已停止`);
+      bottle = d.name(main.itemId);
+    }
+
+    const have = (row, name) => row.mats.filter((m) => m.name === name).reduce((a, m) => a + m.have, 0);
+
+    const sourceText = () => s.bottleSource === 'STORAGE_FIRST' ? (s.buyEnabled ? '倉庫優先，不夠時商店補貨' : '倉庫優先（購買已停用）') : s.bottleSource === 'STORAGE_ONLY' ? '只從倉庫領取' : '只從商店購買';
+
+    async function runHolyWater() {
+      const hwRecipe = d.holyWater;
+      if (!hwRecipe) throw new CraftAbort('遊戲資料中找不到聖水（天使之淚）的製作配方');
+      if (hwRecipe.mats.length !== 1) return '聖水配方的材料不是只有一種，與預期不同，已停止';
+      setProduce(hwRecipe);
+      const perCraft = hw.mats[0].qty;
+      P().material = bottle;
+      spent = 0;
+      const bw = d.weight(hw.mats[0].itemId), hwW = d.weight(hw.item);
+      const net = hwW - bw * perCraft;
+      produceRoom = Math.max(bw, net);
+      log(`▶ 開始：${hwName}（${hw.skillName}）＝ ${bottle} ×${perCraft}；SP ${hw.sp}（遊戲資料）；${bottle}每個重 ${bw.toFixed(2)}、${hwName}重 ${hwW.toFixed(2)}`);
+      log(`目標 ${hwName} ×${s.targetCount}；空瓶來源：${sourceText()}；每批最多領 ${s.materialsPerBatch}、最多買 ${s.buyPerBatch}；預算 ${nf(s.maxBudgetZeny)} Zeny；負重上限 ${s.maxWeightPercent}%` +
+        (s.maxWeightPercent >= GAME_CRAFT_WEIGHT_LIMIT ? `（負重 50% 以上 SP 不會自然回復，製作時以 ${effectiveCraftLimit(s)}% 為上限）` : '') +
+        `；SP 低於 ${s.sitBelowPercent}% 坐下、恢復到 ${s.standAtPercent}% 站起`);
+      let st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始自動製作' : '掛機狀態不是「已停止」，請稍後再試';
+      let inv = await inventoryPage();
+      if (!inv.allTab || !inv.searchEmpty) return '請把背包分頁設為「全部」並清空搜尋框';
+      log(`開始前背包已有${hwName} ×${inv.qty(hwName)}、${bottle} ×${inv.qty(bottle)}（原有的聖水不會存倉）`);
+      const pr = await producePage();
+      if (!pr.hasSection || !findProduceRow(pr)) return `職業頁的「製作」中沒有${hwName}（${hw.skillName}）：這個角色可能沒有學這個技能`;
+      const canBuy = s.buyEnabled && s.bottleSource !== 'STORAGE_ONLY';
+      let noMoreBuy = '', endReason = null;
+      const maxBatches = !s.loop ? 1 : s.maxBatches;
+      let b = 1;
+      outer: while (b <= maxBatches && targetArrowsMade < s.targetCount) {
+        await checkpoint();
+        P().batch = b;
+        log(`── 第 ${b} 批 ──`);
+        const remaining = s.targetCount - targetArrowsMade;
+        const want = min(s.materialsPerBatch, remaining * perCraft);
+        inv = await inventoryPage();
+        let bag = inv.qty(bottle);
+        let need = want - bag;
+        if (need > 0) {
+          st = await statusChecked();
+          const limitW = st.weightMax * effectiveCraftLimit(s) / 100;
+          const perUnit = Math.max(bw, hwW);
+          const byWeight = perUnit <= 0 ? 2147483647 : Math.floor((limitW - st.weight) / perUnit + 1e-9);
+          if (byWeight < 1) { await weightCycle('負重已到上限，先存聖水才能取得空瓶', Math.max(bw, net)); continue outer; }
+          if (byWeight < need) { log(`受負重上限限制，這批空瓶從 ${need} 縮小為 ${byWeight}`); need = byWeight; }
+          if (s.bottleSource !== 'SHOP_ONLY') {
+            stage('倉庫領取空瓶');
+            const { row, stored } = await storageLookup(bottle);
+            const take = min(need, stored);
+            if (row && take > 0) {
+              if (take < need) log(`倉庫只有${bottle} ×${stored}，先領 ${take}` + (canBuy && !noMoreBuy ? '，不夠的到商店買' : ''));
+              await withdrawExact(bottle, row, take, stored, bag);
+              P().withdrawn += take;
+              log(`✅ 從倉庫領出${bottle} ×${take}（已核對）`);
+              need -= take; bag += take;
+            } else {
+              await clearStorageSearch();
+              log(!row ? `倉庫中沒有${bottle}` + (canBuy ? '，改到商店購買' : '') : `倉庫的${bottle}已用完`);
+            }
+          }
+          if (need > 0 && canBuy && !noMoreBuy) {
+            const [got, why] = await buyHereOrTravel(hw.mats[0].itemId, bottle, min(need, s.buyPerBatch));
+            bag += got;
+            if (got < 1 || why) { noMoreBuy = why || '無法購買'; log('停止購買：' + noMoreBuy); }
+          } else if (need > 0 && !canBuy && bag < 1) {
+            endReason = `${bottle}不足：倉庫沒有${bottle}` + (s.bottleSource === 'STORAGE_ONLY' ? '（設定為只從倉庫領取）' : '（購買已停用）');
+            break;
+          }
+        }
+        if (bag < perCraft) { endReason = noMoreBuy ? `${bottle}不足，而且無法再購買（${noMoreBuy}）` : `${bottle}不足：倉庫與背包都沒有${bottle}`; break; }
+        const crafts = min(remaining, Math.trunc(bag / perCraft));
+        let done = 0;
+        while (done < crafts && targetArrowsMade < s.targetCount) {
+          await checkpoint();
+          st = await statusChecked();
+          if (st.idle !== 'idle') throw new CraftAbort('角色開始掛機或狀態改變，已停止自動製作');
+          const row = findProduceRow(await producePage());
+          if (!row || have(row, bottle) < perCraft) { log(`背包中已沒有${bottle}可以製作`); break; }
+          const spEach = row.sp > 0 ? row.sp : (hw.sp != null ? hw.sp : 10);
+          const floorSp = Math.ceil(st.maxSp * s.sitBelowPercent / 100);
+          const bySp = Math.trunc((st.sp - floorSp) / spEach);
+          if (st.sp < spEach || bySp < 1) { await recoverSp(st); continue; }
+          const limitW = st.weightMax * effectiveCraftLimit(s) / 100;
+          const byWeight = net <= 0 ? 2147483647 : Math.floor((limitW - st.weight) / net + 1e-9);
+          if (byWeight < 1) { await weightCycle(`負重 ${pct(st.weightPercent)}%，下一次製作會超過上限 ${effectiveCraftLimit(s)}%`, Math.max(bw, net)); continue; }
+          const chunk = min(crafts - done, s.targetCount - targetArrowsMade, Math.trunc(have(row, bottle) / perCraft), row.max, bySp, byWeight);
+          if (chunk < 1) throw new CraftAbort('遊戲目前不允許製作（數量上限為 0）');
+          done += await produceChunk(chunk, perCraft);
+        }
+        if (s.autoDeposit) await deposit('本批完成，存倉');
+        b++;
+      }
+      if (s.autoDeposit && anyPos(loose)) await deposit('結束前存倉');
+      const head = targetArrowsMade >= s.targetCount ? '完成目標' : endReason || '結束';
+      return `${head}：${hwName} 實際製作 ${targetArrowsMade} 個（目標 ${s.targetCount}）；消耗${bottle} ${P().consumed} 個；` +
+        `從倉庫領 ${P().withdrawn}、購買 ${P().bought} 個（花費 ${nf(spent)} Zeny）；存倉 ${P().depositRuns} 次` +
+        (P().deposited.size ? `（${mapText(P().deposited)}）` : '');
+    }
+
+    function pharmacyMats(rec) {
+      const list = rec.consumed.map((m) => ({ name: d.name(m.itemId), qty: m.qty, weight: d.weight(m.itemId), onRow: true }));
+      const bowlItem = d.medicineBowl;
+      const add = (name, qty) => {
+        const i = list.findIndex((x) => x.name === name);
+        const it = (bowlItem && name === bowlItem.name) ? bowlItem : d.itemByName(name);
+        const w = it ? it.weight : 0;
+        if (i < 0) list.push({ name, qty, weight: w, onRow: false }); else if (qty > list[i].qty) list[i] = Object.assign({}, list[i], { qty });
+      };
+      if (rec.skill === PHARMACY_SKILL) {
+        if (!bowlItem) return [list, '遊戲資料中找不到【藥缽】（配藥每次都會用掉 1 個），已停止'];
+        add(bowlItem.name, 1);
+      }
+      for (const x of s.pharmacyExtras) {
+        if (rec.required.some((m) => d.name(m.itemId) === x.name)) continue;
+        add(x.name, x.perCraft);
+      }
+      return [list, null];
+    }
+
+    async function runPharmacy() {
+      const rec = d.pharmacyRecipe(s.produceItemId);
+      if (!rec || d.name(rec.item) !== s.produceItemName) return `遊戲資料中找不到【${s.produceItemName}】的配藥配方`;
+      if (!rec.consumed.length) return `【${s.produceItemName}】的配方沒有會消耗的材料，與預期不同，已停止`;
+      setProduce(rec);
+      P().material = rec.consumed.map((m) => d.name(m.itemId)).join('、');
+      if (s.useGameBatch) return runGameBatchLoop(produceSpec(rec));
+      const [mats, matErr] = pharmacyMats(rec);
+      if (matErr) return matErr;
+      const matW = mats.reduce((a, m) => a + m.qty * m.weight, 0), prodW = d.weight(rec.item);
+      const net = prodW - matW;
+      const perUnit = Math.max(matW, prodW);
+      produceRoom = Math.max(perUnit, 0);
+      log(`▶ 開始：${d.produceText(rec)}；技能 ${rec.skillName}；SP ${rec.sp}（遊戲資料）；每次材料重 ${matW.toFixed(2)}、成品重 ${prodW.toFixed(2)}`);
+      const off = mats.filter((m) => !m.onRow);
+      if (off.length) log('　另外每做 1 個也會領／用：' + off.map((m) => `${m.name} ×${m.qty}` + (m.name === MEDICINE_BOWL_NAME && !s.pharmacyExtras.some((x) => x.name === m.name) ? '（遊戲每次配藥都會用掉，自動加上）' : '（自己勾選）')).join('、'));
+      log(`目標 ${hwName} ×${s.targetCount}（以背包實際增加計算，失敗也會消耗材料）；每批最多做 ${s.craftsPerBatch}；` +
+        (s.pharmacyBuy && s.pharmacyBuyNames.length ? `材料先用背包與倉庫，${s.pharmacyBuyNames.join('、')} 不夠時到商店買到 ${nf(s.pharmacyStockTarget)} 個${s.travelToBuy ? '（這裡沒賣就飛到有賣的城鎮買）' : ''}；` : '材料只從背包與倉庫取得（不購買）；') +
+        `負重上限 ${s.maxWeightPercent}%` + (s.maxWeightPercent >= GAME_CRAFT_WEIGHT_LIMIT ? `（負重 50% 以上 SP 不會自然回復，製作時以 ${effectiveCraftLimit(s)}% 為上限）` : '') +
+        `；SP 低於 ${s.sitBelowPercent}% 坐下、恢復到 ${s.standAtPercent}% 站起`);
+      let st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始自動製作' : '掛機狀態不是「已停止」，請稍後再試';
+      let inv = await inventoryPage();
+      if (!inv.allTab || !inv.searchEmpty) return '請把背包分頁設為「全部」並清空搜尋框';
+      log(`開始前背包：${hwName} ×${inv.qty(hwName)}；` + [...rec.required.map((m) => d.name(m.itemId)), ...mats.map((m) => m.name)].map((n) => `${n} ×${inv.qty(n)}`).join('、') + '（背包原有的材料會先使用；原有的成品不會存倉）');
+      const pr = await producePage();
+      const first = pr.hasSection ? findProduceRow(pr) : null;
+      if (!first) return `職業頁的「製作」中沒有${hwName}（${rec.skillName}）：這個角色可能沒有學配藥，或畫面格式與預期不同` + (pr.skipped.length ? `（讀不懂的項目：${pr.skipped.slice(0, 6).join('、')}）` : '');
+      let spEach = first.sp > 0 ? first.sp : (rec.sp || 0);
+      if (spEach <= 0) return `讀不到${hwName}每次消耗的 SP，已停止`;
+      if (rec.sp != null && rec.sp !== first.sp) log(`ⓘ 畫面上的 SP 消耗（${first.sp}）與遊戲資料（${rec.sp}）不同，以畫面為準`);
+      st = await statusChecked();
+      if (st.maxSp >= 1 && st.maxSp < spEach) return `最大 SP（${st.maxSp}）不夠製作 1 個（每個 ${spEach}），已停止`;
+      if (st.maxSp > 0) {
+        const floorSp = Math.ceil(st.maxSp * s.sitBelowPercent / 100), standSp = Math.floor(st.maxSp * s.standAtPercent / 100);
+        if (standSp - floorSp < spEach) return `SP 門檻設定下，恢復到 ${s.standAtPercent}%（${standSp}）後也低於坐下門檻＋每個消耗（${floorSp}＋${spEach}），做不了 1 個；請調低坐下門檻或調高恢復門檻`;
+      }
+      let endReason = null;
+      const maxBatches = !s.loop ? 1 : s.maxBatches;
+      let b = 1;
+      outer: while (b <= maxBatches && targetArrowsMade < s.targetCount) {
+        await checkpoint();
+        P().batch = b;
+        log(`── 第 ${b} 批 ──`);
+        let want = min(s.craftsPerBatch, s.targetCount - targetArrowsMade);
+        await ensureRequired(rec);
+        st = await statusChecked();
+        const limitW = st.weightMax * effectiveCraftLimit(s) / 100;
+        const byWeight = perUnit <= 0 ? 2147483647 : Math.floor((limitW - st.weight) / perUnit + 1e-9);
+        if (byWeight < 1) {
+          if (!anyPos(loose)) { endReason = `負重 ${pct(st.weightPercent)}% 已到上限，而且沒有這次做出的藥水可以存，請整理背包後再試`; break; }
+          await weightCycle('負重已到上限，先存這次做出的藥水才能領材料', perUnit);
+          continue outer;
+        }
+        if (byWeight < want) { log(`受負重上限限制，這批從 ${want} 個縮小為 ${byWeight} 個`); want = byWeight; }
+        inv = await inventoryPage();
+        const bag = new Map(mats.map((m) => [m.name, inv.qty(m.name)]));
+        let shortName = null;
+        for (const m of mats) {
+          const name = m.name;
+          const need = want * m.qty - bag.get(name);
+          if (need <= 0) continue;
+          stage('倉庫查詢' + name);
+          let lk = await storageLookup(name);
+          const haveAll = bag.get(name) + (lk.row ? lk.stored : 0);
+          if (haveAll < want * m.qty && s.pharmacyBuy && s.pharmacyBuyNames.includes(name)) {
+            if ((await restockFromShop(m, haveAll, lk.row ? lk.stored : 0, want * m.qty)) > 0) {
+              bag.set(name, (await inventoryPage()).qty(name));
+              lk = await storageLookup(name);
+            }
+          }
+          const possible = Math.trunc((bag.get(name) + (lk.row ? lk.stored : 0)) / m.qty);
+          if (possible < want) {
+            log(`【${name}】背包 ${bag.get(name)}＋倉庫 ${lk.row ? lk.stored : 0}，每個需要 ${m.qty}：最多做 ${possible} 個`);
+            want = possible;
+            if (shortName == null) shortName = name;
+          }
+          if (want < 1) break;
+        }
+        await clearStorageSearch();
+        if (want < 1) {
+          endReason = `材料不足：【${shortName}】背包與倉庫加起來不夠做 1 個${hwName}` +
+            (s.pharmacyBuy && shortName != null && s.pharmacyBuyNames.includes(shortName) ? '（商店補貨也買不到，原因見上方紀錄）' : '（只用背包與倉庫，不會購買）');
+          break;
+        }
+        for (const m of mats) {
+          const name = m.name;
+          const need = want * m.qty - bag.get(name);
+          if (need <= 0) continue;
+          await checkpoint();
+          stage('倉庫領取' + name);
+          const { stg, row, stored } = await storageLookup(name);
+          if (!row || stored < need) throw new CraftAbort(!row ? notFound(stg, name) : `倉庫的【${name}】只剩 ${stored}（需要 ${need}），數量在查詢後改變了，已停止`);
+          await withdrawExact(name, row, need, stored, bag.get(name));
+          bag.set(name, bag.get(name) + need);
+          P().withdrawn += need;
+          log(`✅ 從倉庫領出【${name}】×${need}（已核對）`);
+        }
+        let done = 0, spRecoveries = 0;
+        while (done < want && targetArrowsMade < s.targetCount) {
+          await checkpoint();
+          st = await statusChecked();
+          if (st.idle !== 'idle') throw new CraftAbort('角色開始掛機或狀態改變，已停止自動製作');
+          const row = findProduceRow(await producePage());
+          if (!row) throw new CraftAbort(`職業頁的「製作」中找不到${hwName}，已停止`);
+          for (const req of rec.required) {
+            const rn = d.name(req.itemId);
+            if (have(row, rn) < 1) throw new CraftAbort(`缺少【${rn}】（需要持有、不會消耗），已停止`);
+          }
+          const byMats = Math.min(...mats.map((m) => Math.trunc((m.onRow ? have(row, m.name) : bag.get(m.name)) / m.qty)));
+          if (byMats < 1) { log('背包中的材料已經不夠做下一個'); break; }
+          if (row.sp > 0) spEach = row.sp;
+          const floorSp = Math.ceil(st.maxSp * s.sitBelowPercent / 100);
+          const bySp = Math.trunc((st.sp - floorSp) / spEach);
+          if (st.sp < spEach || bySp < 1) {
+            if (++spRecoveries > MAX_SP_RECOVERIES_WITHOUT_CRAFT) throw new CraftAbort(`已連續恢復 SP ${MAX_SP_RECOVERIES_WITHOUT_CRAFT} 次仍然不能製作（SP ${st.sp}/${st.maxSp}，每個 ${spEach}），已停止`);
+            await recoverSp(st);
+            continue;
+          }
+          const lim = st.weightMax * effectiveCraftLimit(s) / 100;
+          const byW = net <= 0 ? 2147483647 : Math.floor((lim - st.weight) / net + 1e-9);
+          if (byW < 1) { await weightCycle(`負重 ${pct(st.weightPercent)}%，下一次製作會超過上限 ${effectiveCraftLimit(s)}%`, perUnit); continue; }
+          const chunk = min(want - done, s.targetCount - targetArrowsMade, byMats, row.max, bySp, byW);
+          if (chunk < 1) throw new CraftAbort(`遊戲目前不允許製作${hwName}（畫面上這次最多做 ${row.max} 個；SP ${st.sp}/${st.maxSp}、材料夠做 ${byMats} 個），已停止`);
+          const tries = await produceChunk(chunk, main.qty);
+          if (tries > 0) spRecoveries = 0;
+          done += tries;
+          for (const m of mats.filter((x) => !x.onRow)) bag.set(m.name, Math.max(0, bag.get(m.name) - tries * m.qty));
+        }
+        if (s.autoDeposit) await deposit('本批完成，存倉');
+        if (done === 0) { endReason = '這一批沒有製作任何東西（材料或遊戲狀態與預期不同），已停止'; break; }
+        b++;
+      }
+      if (s.autoDeposit && anyPos(loose)) await deposit('結束前存倉');
+      const head = targetArrowsMade >= s.targetCount ? '完成目標' : endReason || '結束';
+      return `${head}：${hwName} 實際製作 ${targetArrowsMade} 個（目標 ${s.targetCount}）；成功 ${P().craftOk} 次、失敗 ${P().craftFail} 次；從倉庫領材料 ${P().withdrawn} 個；存倉 ${P().depositRuns} 次` +
+        (P().deposited.size ? `（${mapText(P().deposited)}）` : '') + '；沒用完的材料與說明書留在背包';
+    }
+
+    // ── 飛到有賣的城鎮買 ──
+
+    const notSoldHere = (e) => { const m = e.message || ''; return m.startsWith('目前所在城鎮沒有販售') || m.includes('沒有顯示'); };
+
+    async function whereNow() {
+      await nav('console');
+      const [name, err] = page.where();
+      if (!name) throw new CraftAbort('讀不到目前所在的地圖：' + err);
+      return name;
+    }
+
+    async function travelTo(map) {
+      stage('前往' + map);
+      await nav('console');
+      for (let i = 0; i < 10; i++) {
+        await checkpoint();
+        const a = page.travelStep(map);
+        if (!a.ok) throw new CraftAbort(`前往【${map}】失敗：${a.error}`);
+        if (a.done) { log(`🧭 已到達【${map}】`); return; }
+        if (a.note === 'go') {
+          for (let waited = 0; ; waited += POLL) {
+            await sleep(POLL);
+            if (page.where()[0] === map) { log(`🧭 已到達【${map}】`); return; }
+            if (waited >= TRAVEL) throw new CraftAbort(`按了「前往」，但 ${TRAVEL / 1000} 秒內沒有到達【${map}】，已停止`);
+            await checkpoint();
+          }
+        }
+        await sleep(GAP);
+      }
+      throw new CraftAbort(`無法完成「前往其他地圖」到【${map}】，已停止`);
+    }
+
+    const sellTownFor = (itemId) => { const l = d.sellTowns.get(itemId); return l && l[0] ? l[0] : null; };
+
+    async function returnHome(origin) {
+      if (origin == null) return;
+      try { await travelTo(origin); }
+      catch (e) { if (e instanceof CraftStop) log(`⚠ 已停止，角色留在目前的城鎮（原本在【${origin}】）`); else log(`⚠ 飛回【${origin}】失敗：${e.message}（請手動回去）`); }
+    }
+
+    async function buyHereOrTravel(itemId, name, need) {
+      try { return await buyItem(itemId, name, need); }
+      catch (e) {
+        if (!(e instanceof CraftAbort) || !notSoldHere(e)) throw e;
+        const town = sellTownFor(itemId);
+        if (!s.travelToBuy || !town) return [0, `這個城鎮的商店沒有賣【${name}】` + (town ? `（${town.name}的${town.shop}有賣；沒有勾「飛過去買」）` : '')];
+        const origin = await whereNow();
+        log(`🧭 這個城鎮沒有賣【${name}】，飛到【${town.name}】（${town.shop}）買，買完飛回【${origin}】`);
+        try {
+          await travelTo(town.name);
+          return await buyItem(itemId, name, need);
+        } finally { await returnHome(origin); }
+      }
+    }
+
+    async function restockFromShop(m, haveN, stored, needNow) {
+      const bowlItem = d.medicineBowl;
+      const item = (bowlItem && m.name === bowlItem.name) ? bowlItem : d.itemByName(m.name);
+      if (!item) { log(`⚠ 遊戲資料中找不到【${m.name}】，無法到商店買`); return 0; }
+      const goal = Math.max(s.pharmacyStockTarget, needNow);
+      const storageRoom = STORAGE_STACK_MAX - stored;
+      const toBuy = min(goal - haveN, storageRoom);
+      if (storageRoom < 1) { log(`⚠ 倉庫的【${m.name}】已經有 ${nf(stored)} 個（倉庫同一種物品最多 ${nf(STORAGE_STACK_MAX)} 個），不再買`); return 0; }
+      if (toBuy < 1) return 0;
+      if (toBuy < goal - haveN) log(`倉庫同一種物品最多 ${nf(STORAGE_STACK_MAX)} 個：【${m.name}】最多再買 ${nf(toBuy)} 個`);
+      log(`🛒 【${m.name}】背包＋倉庫只有 ${nf(haveN)} 個，到商店買到 ${nf(goal)} 個（需要再買 ${nf(toBuy)}）`);
+      let bought = 0, origin = null;
+      try {
+        let round = 0;
+        while (bought < toBuy && round < 200) {
+          await checkpoint();
+          const st = await statusChecked();
+          const room = st.weightMax * s.maxWeightPercent / 100 - st.weight;
+          const byWeight = item.weight > 0 ? Math.floor(room / item.weight) : 30000;
+          const chunk = min(min(toBuy - bought, 30000), byWeight);
+          if (chunk < 1) { log(`⚠ 負重 ${pct(st.weightPercent)}% 已到上限 ${s.maxWeightPercent}%，無法再買【${m.name}】`); break; }
+          let res;
+          try { res = await buyItem(item.id, m.name, chunk); }
+          catch (e) {
+            if (!(e instanceof CraftAbort) || !(round === 0 && origin == null && notSoldHere(e))) throw e;
+            const town = sellTownFor(item.id);
+            if (!s.travelToBuy || !town) {
+              log(`⚠ 這個城鎮的商店沒有賣【${m.name}】，不買` + (!town ? '（請到有賣的城鎮再開始）' : `（${town.name}的${town.shop}有賣；沒有勾「飛過去買」）`));
+              return bought;
+            }
+            origin = await whereNow();
+            log(`🧭 這個城鎮沒有賣【${m.name}】，飛到【${town.name}】（${town.shop}）買，買完存當地倉庫，再飛回【${origin}】`);
+            await travelTo(town.name);
+            continue;
+          }
+          const [got, why] = res;
+          if (got < 1) { log(`⚠ 買不到【${m.name}】：${why}`); break; }
+          await depositBought(m.name, got);
+          bought += got;
+          if (why) { log(`⏹ 【${m.name}】停止購買：${why}`); break; }
+          round++;
+        }
+      } finally { await returnHome(origin); }
+      if (bought > 0) log(`✅ 【${m.name}】這次共買了 ${nf(bought)} 個並存進倉庫`);
+      return bought;
+    }
+
+    // ───────── 🛒 自動購買 ─────────
+
+    async function runShopping() {
+      const items = [];
+      for (const w of s.shopList) {
+        const it = d.items.get(w.itemId);
+        if (!it || it.name !== w.name) return `遊戲資料中找不到【${w.name}】（#${w.itemId}）`;
+        items.push([w, it]);
+      }
+      spent = 0;
+      P().material = items.map((x) => x[1].name).join('、');
+      log('▶ 開始自動購買：' + items.map(([w, it]) => `${it.name} 買到 ${nf(w.target)} 個`).join('、'));
+      log(`　${s.shopDeposit ? '買到的存進倉庫（目標＝背包＋倉庫）' : '買到的留在背包（目標＝背包）'}；購買預算 ${nf(s.maxBudgetZeny)} Zeny；負重上限 ${s.maxWeightPercent}%` +
+        (s.travelToBuy ? '；這裡沒賣就飛到有賣的城鎮買，買完飛回來' : '；這裡沒賣的不買'));
+      const st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始自動購買' : '掛機狀態不是「已停止」（停止中或補算中），請稍後再試';
+      const counts = new Map();
+      const stg = await storagePage('');
+      if (s.shopDeposit && !stg.canUse) throw new CraftAbort('這裡不能使用倉庫：買到的東西無法存倉，請到城鎮再開始（或取消「存進倉庫」）');
+      for (const [, it] of items) counts.set(it.id, [stg.bagQty(it.name), stg.storedQty(it.name)]);
+      const haveOf = (it) => { const c = counts.get(it.id); return s.shopDeposit ? c[0] + c[1] : c[0]; };
+      const needOf = (w, it) => Math.max(0, w.target - haveOf(it));
+      for (const [w, it] of items) log(`　【${it.name}】現在 ${nf(haveOf(it))} 個${s.shopDeposit ? `（背包 ${nf(counts.get(it.id)[0])}、倉庫 ${nf(counts.get(it.id)[1])}）` : ''}，` +
+        (needOf(w, it) > 0 ? `要買 ${nf(needOf(w, it))} 個` : '已經夠了'));
+      const notHere = [], stopped = [];
+      for (const [w, it] of items.filter(([w2, it2]) => needOf(w2, it2) > 0)) {
+        const res = await shopBuyLoop(w, it, counts, needOf(w, it), true);
+        if (res === 'notHere') notHere.push([w, it]); else if (res != null) stopped.push(`${it.name}：${res}`);
+      }
+      let origin = null;
+      if (notHere.length) {
+        for (const [, it] of notHere.filter(([, it2]) => !sellTownFor(it2.id))) { log(`⚠ 這個城鎮的商店沒有賣【${it.name}】，遊戲資料中也沒有城鎮商店有賣，不買`); stopped.push(`${it.name}：沒有地方賣`); }
+        const groups = new Map();
+        for (const x of notHere) { const t = sellTownFor(x[1].id); if (t) { if (!groups.has(t.name)) groups.set(t.name, []); groups.get(t.name).push(x); } }
+        if (groups.size && !s.travelToBuy) {
+          for (const [town, g] of groups) for (const [, it] of g) { log(`⚠ 這個城鎮的商店沒有賣【${it.name}】（${town}的${sellTownFor(it.id).shop}有賣；沒有勾「飛過去買」）`); stopped.push(`${it.name}：這裡沒賣`); }
+        } else if (groups.size) {
+          try {
+            for (const [town, g] of groups) {
+              await checkpoint();
+              if (origin == null) origin = await whereNow();
+              log(`🧭 這個城鎮沒有賣 ${g.map((x) => `【${x[1].name}】`).join('、')}，飛到【${town}】（${[...new Set(g.map((x) => sellTownFor(x[1].id).shop))].join('、')}）買`);
+              await travelTo(town);
+              for (const [w, it] of g) {
+                if (needOf(w, it) < 1) continue;
+                const res = await shopBuyLoop(w, it, counts, needOf(w, it), false);
+                if (res != null) stopped.push(`${it.name}：${res}`);
+              }
+            }
+          } finally { await returnHome(origin); }
+        }
+      }
+      for (const [w, it] of items) log(`　【${it.name}】${nf(haveOf(it))}／${nf(w.target)} 個` + (needOf(w, it) === 0 ? ' ✔' : `（還差 ${nf(needOf(w, it))}）`));
+      const summary = `購買 ${nf(P().bought)} 個、花費 ${nf(spent)} Zeny`;
+      return items.every(([w, it]) => needOf(w, it) === 0) ? `完成購買：${summary}` : `沒有全部買到（${summary}）：${(stopped.length ? stopped : ['請看上面的紀錄']).join('；')}`;
+    }
+
+    async function shopBuyLoop(w, it, counts, need, allowNotSold) {
+      let bought = 0, round = 0;
+      while (bought < need && round < 200) {
+        await checkpoint();
+        const st = await statusChecked();
+        const room = st.weightMax * s.maxWeightPercent / 100 - st.weight;
+        const byWeight = it.weight > 0 ? Math.floor(room / it.weight) : 30000;
+        const storageRoom = s.shopDeposit ? STORAGE_STACK_MAX - counts.get(it.id)[1] : 2147483647;
+        const chunk = min(need - bought, 30000, byWeight, storageRoom);
+        if (storageRoom < 1) { log(`⚠ 倉庫的【${it.name}】已經 ${nf(counts.get(it.id)[1])} 個（倉庫同一種最多 ${nf(STORAGE_STACK_MAX)} 個），不再買`); return '倉庫已滿'; }
+        if (chunk < 1) { log(`⚠ 負重 ${pct(st.weightPercent)}% 已到上限 ${s.maxWeightPercent}%，無法再買【${it.name}】`); return '負重已到上限'; }
+        let res;
+        try { res = await buyItem(it.id, it.name, chunk); }
+        catch (e) {
+          if (!(e instanceof CraftAbort) || !(round === 0 && notSoldHere(e))) throw e;
+          if (allowNotSold) return 'notHere';
+          log(`⚠ 到了這裡，商店卻沒有賣【${it.name}】（遊戲資料與畫面不同），不買`);
+          return '這裡沒有賣';
+        }
+        const [got, why] = res;
+        if (got < 1) { log(`⚠ 買不到【${it.name}】：${why}`); return why || '買不到'; }
+        const c = counts.get(it.id);
+        if (s.shopDeposit) { await depositBought(it.name, got); counts.set(it.id, [c[0], c[1] + got]); } else counts.set(it.id, [c[0] + got, c[1]]);
+        bought += got;
+        if (why) { log(`⏹ 【${it.name}】停止購買：${why}`); return why; }
+        round++;
+      }
+      if (bought > 0) log(`✅ 【${it.name}】這次買了 ${nf(bought)} 個` + (s.shopDeposit ? '並存進倉庫' : ''));
+      return null;
+    }
+
+    async function depositBought(name, qty) {
+      await checkpoint();
+      stage('存倉');
+      const stg = await storagePage('');
+      if (!stg.canUse) throw new CraftAbort('這裡不能使用倉庫，買到的材料無法存倉，已停止');
+      if (stg.deposit.some((x) => x.checked)) throw new CraftAbort('背包中有其他已勾選要存入的物品，請先按「全部取消」');
+      const rows = stg.deposit.filter((x) => x.name === name);
+      if (rows.length !== 1) throw new CraftAbort(!rows.length ? `背包裡找不到剛買的【${name}】，已停止` : `背包中有 ${rows.length} 列【${name}】，無法確定要存哪一列`);
+      if (rows[0].locked) throw new CraftAbort(`【${name}】已上鎖，不能存倉，已停止`);
+      const bagBefore = stg.bagQty(name), storedBefore = stg.storedQty(name);
+      const take = min(min(qty, rows[0].qty), STORAGE_STACK_MAX - storedBefore);
+      if (take < 1) { log(`⚠ 倉庫的【${name}】已經 ${nf(storedBefore)} 個（上限 ${nf(STORAGE_STACK_MAX)}），買到的留在背包`); return; }
+      await pick('deposit', rows[0], name, take);
+      await act('存入', () => page.storageRun('deposit', [rows[0].key]));
+      const res = await waitStorage('等待存倉結果', RESULT, (x) => !x.loading && x.bagQty(name) <= bagBefore - take);
+      const bagDelta = bagBefore - res.bagQty(name), storeDelta = res.storedQty(name) - storedBefore;
+      if (bagDelta !== take || (storeDelta !== take && !(await storageGainConfirmed(name, take, storedBefore))))
+        throw new CraftAbort(`存倉結果與預期不同（${name}：背包 −${bagDelta}、倉庫 +${storeDelta}，預期 ${take}），已停止`);
+      inc(P().deposited, name, take);
+      P().depositRuns++;
+      log(`✅ 已存倉：${name} ×${nf(take)}（已核對）`);
+      pub();
+    }
+
+    async function storageGainConfirmed(name, qty, storedBefore) {
+      for (let i = 0; i < 3; i++) {
+        await sleep(1000);
+        const again = page.storage();
+        if (again.ok && !again.loading && again.storedQty(name) - storedBefore === qty) {
+          log(`ℹ 倉庫清單稍晚才更新【${name}】的數量，重新讀取後已核對（倉庫 +${nf(qty)}）`);
+          return true;
+        }
+      }
+      const stored = (await storagePage(name)).storedQty(name);
+      if (stored >= qty) { log(`ℹ 倉庫清單沒有顯示【${name}】的數量變化；用倉庫搜尋確認倉庫有 ${nf(stored)} 個，背包也少了 ${nf(qty)}，視為存倉成功`); return true; }
+      log(`⚠ 用倉庫搜尋【${name}】，倉庫只有 ${nf(stored)} 個，少於這次存入的 ${nf(qty)} 個`);
+      return false;
+    }
+
+    // ───────── 賣箭矢、SP 藥水 ─────────
+
+    async function sellArrows(onlyMade) {
+      let soldStacks = 0, soldQty = 0;
+      const rec = d.recipe(s.materialId);
+      const outputs = new Set(rec ? rec.make.map((m) => d.name(m.itemId)) : []);
+      const names = [...new Set(s.sellArrows.filter((n) => outputs.has(n)))];
+      if (!names.length) return;
+      for (let i = 0; i < 100; i++) {
+        await checkpoint();
+        const inv = await inventoryPage();
+        if (!inv.allTab || !inv.searchEmpty) throw new CraftAbort('請把背包的分類切到「全部」並清除搜尋，才能確認要賣的箭矢，已停止');
+        const row = inv.rows.find((x) => names.includes(x.name) && !x.equipped && x.qty > 0 && (!onlyMade || madeLoose(x.name) > 0));
+        if (!row) continue;
+        stage('賣掉' + row.name);
+        const before = inv.qty(row.name);
+        const qty = onlyMade ? min(row.qty, madeLoose(row.name)) : row.qty;
+        if (!row.selected) {
+          await act('點選' + row.name, () => page.inventorySelect(row.key, row.name));
+          await waitInv('點選' + row.name, ACTION, (x) => x.rows.some((y) => y.key === row.key && y.selected));
+        }
+        await actRetry(`填入${row.name}的販售數量`, () => page.sellSet(row.name, qty));
+        await act('賣掉' + row.name, () => page.sellClick(row.name, qty));
+        let after;
+        try { after = await waitInv('等待賣掉' + row.name, RESULT, (x) => x.qty(row.name) <= before - qty); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`按下「賣給商店」後背包的【${row.name}】沒有減少，已停止`); throw e; }
+        if (before - after.qty(row.name) !== qty) throw new CraftAbort(`賣出數量與預期不同（${row.name}：背包 −${before - after.qty(row.name)}，預期 ${qty}），已停止`);
+        if (onlyMade) inc(loose, arrowId(row.name), -qty);
+        soldStacks++; soldQty += qty;
+        log(`💰 賣掉【${row.name}】×${nf(qty)}`);
+        pub();
+      }
+      if (soldStacks > 0) log(`💰 ${onlyMade ? '這一批' : '這一輪'}賣掉 ${nf(soldQty)} 支箭矢（${soldStacks} 疊）`);
+    }
+
+    const arrowId = (name) => r.make.find((m) => d.name(m.itemId) === name).itemId;
+    const madeLoose = (name) => r.make.filter((m) => d.name(m.itemId) === name).reduce((a, m) => a + (loose.get(m.itemId) || 0), 0);
+
+    function spPotionList() {
+      if (!s.spPotionItems.length) return d.spItems.filter((x) => !x.alsoHealsHp);
+      return s.spPotionItems.map((n) => d.spItems.find((x) => x.name === n)).filter(Boolean);
+    }
+
+    async function drinkSp() {
+      if (spPotionsGone) return;
+      let st = await statusChecked();
+      if (st.spPercent >= s.spPotionTargetPercent) return;
+      const list = spPotionList();
+      if (!list.length) { spPotionsGone = true; log('⚠ 沒有可用的 SP 藥水（遊戲資料中找不到勾選的只補 SP 的道具），改由遊戲坐下回復 SP'); return; }
+      stage('喝 SP 藥水');
+      const startSp = st.sp;
+      let drank = 0, i = 0;
+      while (i < MAX_SP_DRINKS && st.spPercent < s.spPotionTargetPercent) {
+        i++;
+        await checkpoint();
+        const inv = await inventoryPage();
+        if (!inv.allTab || !inv.searchEmpty) throw new CraftAbort('請把背包的分類切到「全部」並清除搜尋，才能確認 SP 藥水的數量，已停止');
+        const missing = st.maxSp - st.sp;
+        const pk = list.find((x) => inv.qty(x.name) > 0 && spMinHeal(x, st.maxSp) <= missing);
+        if (!pk) {
+          if (list.some((x) => inv.qty(x.name) > 0)) break;
+          const got = await withdrawSpPotion(list, st);
+          if (got === false) { spPotionsGone = true; log('⚠ 背包與倉庫都沒有可用的 SP 藥水了，之後改由遊戲坐下回復 SP（製作繼續）'); break; }
+          if (got == null) break;
+          continue;
+        }
+        const rows = inv.rows.filter((x) => x.name === pk.name && !x.equipped);
+        const before = inv.qty(pk.name);
+        if (!rows[0].selected) {
+          await act('點選' + pk.name, () => page.inventorySelect(rows[0].key, pk.name));
+          await waitInv('點選' + pk.name, ACTION, (x) => x.rows.some((y) => y.key === rows[0].key && y.selected));
+        }
+        await actRetry('使用' + pk.name, () => page.useItem(pk.name));
+        try { await waitInv('等待使用' + pk.name, RESULT, (x) => x.qty(pk.name) < before); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`按下「使用」後背包的【${pk.name}】沒有減少，已停止`); throw e; }
+        drank++; spDrunk++;
+        st = await statusChecked();
+      }
+      if (drank > 0) log(`🧪 喝了 ${drank} 個 SP 藥水：SP ${startSp} → ${st.sp}/${st.maxSp}（${Math.trunc(st.spPercent)}%）；本次共喝 ${spDrunk} 個`);
+    }
+
+    async function withdrawSpPotion(list, st) {
+      for (const item of list) {
+        let stg = await storagePage(item.name);
+        if (!stg.canUse) throw new CraftAbort('這裡不能使用倉庫（要在有卡普拉服務的城鎮），無法領 SP 藥水，已停止');
+        const rows = stg.withdraw.filter((x) => x.name === item.name && !x.locked);
+        const stored = stg.storedQty(item.name);
+        if (!rows.length || stored <= 0) continue;
+        const w = d.weight(item.id);
+        const room = st.weightMax * (GAME_CRAFT_WEIGHT_LIMIT - 2) / 100 - st.weight;
+        const byWeight = w > 0 ? Math.floor(room / w) : s.spPotionWithdraw;
+        const take = min(min(s.spPotionWithdraw, rows[0].qty), byWeight);
+        if (take < 1) {
+          await clearStorageSearch();
+          log(`⚠ 負重 ${pct(st.weightPercent)}%：再領【${item.name}】會接近 50%（遊戲規定 50% 以上不能坐下批次製作），這一輪先不喝，由遊戲坐下回復`);
+          return null;
+        }
+        const bag = (await inventoryPage()).qty(item.name);
+        stg = await storagePage(item.name);
+        const r0 = stg.withdraw.find((x) => x.name === item.name && !x.locked);
+        log(`🧪 從倉庫領【${item.name}】×${take}（${spHealText(item)}）`);
+        await withdrawExact(item.name, r0, take, stg.storedQty(item.name), bag);
+        return true;
+      }
+      await clearStorageSearch();
+      return false;
+    }
+
+    // ───────── 給選單用的唯讀讀取 ─────────
+
+    async function readOnly(fail, body) {
+      if (E.running) return [fail, '執行中'];
+      E.running = true; stop = false; E.paused = false;
+      try {
+        const st0 = page.status();
+        if (!st0.ok) return [fail, st0.error || '無法讀取角色狀態'];
+        layout = st0.isFloat ? 'float' : 'classic';
+        page.expectedLayout = layout;
+        return [await body(), null];
+      } catch (e) {
+        return [fail, e instanceof CraftStop ? '已停止' : e instanceof CraftAbort ? e.message : '發生錯誤：' + (e && e.message || e)];
+      } finally { page.expectedLayout = null; E.running = false; }
+    }
+
+    async function readStorageItems(data, keep) {
+      d = data;
+      let err = null;
+      const [items, e] = await readOnly([], async () => {
+        const stg = await storagePage('');
+        if (!stg.canUse) { err = '這裡不能使用倉庫（要在有卡普拉服務的城鎮）'; return []; }
+        const m = new Map();
+        for (const x of stg.withdraw) if (x.qty > 0 && !x.locked && keep(x.name)) m.set(x.name, (m.get(x.name) || 0) + x.qty);
+        return [...m].sort((a, b) => a[0].localeCompare(b[0]));
+      });
+      return [items, e || err];
+    }
+
+    async function detectSpPotions(data) {
+      d = data;
+      let err = null;
+      const result = [];
+      const [, e] = await readOnly(null, async () => {
+        const inv = await inventoryPage();
+        if (!inv.allTab || !inv.searchEmpty) { err = '請把背包的分類切到「全部」並清除搜尋'; return null; }
+        for (const item of data.spItems) {
+          const stg = await storagePage(item.name);
+          if (!stg.canUse) { err = '這裡不能使用倉庫（要在有卡普拉服務的城鎮）'; return null; }
+          result.push([item, stg.storedQty(item.name), inv.qty(item.name)]);
+        }
+        await clearStorageSearch();
+        return null;
+      });
+      return [result, e || err];
+    }
+
+    // ───────── 遊戲的「坐下批次製作」 ─────────
+
+    function produceSpec(rec) {
+      return { arrow: false, label: hwName, runningName: hwName,
+        row: async () => { const x = findProduceRow(await producePage()); return x ? [x.key, x.name, x.batch] : null; },
+        set: (k, n, q) => page.produceBatchSet(k, n, q), start: (k, n, q) => page.produceBatchStart(k, n, q),
+        count: async () => { const i = await inventoryPage(); return i.allTab && i.searchEmpty ? i.qty(hwName) : null; }, spEach: rec.sp };
+    }
+
+    async function runArrowGameBatch() {
+      const m = s.materialName;
+      if (!(s.materialId > 0) || d.name(s.materialId) !== m) return '請重新選擇材料（與遊戲資料不符）';
+      P().material = m;
+      const key = String(s.materialId);
+      let listed = false;
+      const row = async () => {
+        let j = await jobPage();
+        if (!j.hasSkill) throw new CraftAbort('這個角色沒有「製作箭矢」技能');
+        let x = j.rows.find((y) => y.key === key && y.name === m);
+        if (!x && j.needStorageList && !listed) {
+          listed = true;
+          await act('讀取倉庫，列出倉庫裡的材料', () => page.arrowStorageList());
+          try { await waitJob('等待倉庫材料列出', ACTION, (jj) => jj.rows.some((y) => y.key === key && y.name === m)); } catch (e) { if (!(e instanceof CraftAbort)) throw e; }
+          j = await jobPage();
+          x = j.rows.find((y) => y.key === key && y.name === m);
+        }
+        return x ? [x.key, x.name, x.batch] : null;
+      };
+      const count = async () => {
+        await gameBatchOption(true, 'fetch', true, '材料用完就從倉庫領');
+        let j = await jobPage();
+        if (j.needStorageList && !listed) {
+          listed = true;
+          await act('讀取倉庫，列出倉庫裡的材料', () => page.arrowStorageList());
+          try { await waitJob('等待倉庫材料列出', ACTION, (jj) => !jj.needStorageList); } catch (e) { if (!(e instanceof CraftAbort)) throw e; }
+          j = await jobPage();
+        }
+        const x = j.rows.find((y) => y.key === key && y.name === m);
+        if (!x) return j.needStorageList ? null : 0;
+        if (x.stored == null && j.needStorageList) return null;
+        return -(x.have + (x.stored || 0));
+      };
+      return runGameBatchLoop({ arrow: true, label: `用${m}做的箭矢`, runningName: `製作箭矢（材料 ${m}）`, row,
+        set: (k, n, q) => page.arrowBatchSet(k, n, q), start: (k, n, q) => page.arrowBatchStart(k, n, q), count, spEach: d.arrowSp });
+    }
+
+    async function runGameBatchLoop(spec) {
+      const unit = spec.arrow ? '次' : '個';
+      log(`▶ 開始：${spec.label}，每輪 ${nf(s.craftsPerBatch)} ${unit}，最多 ${s.maxBatches} 輪（使用遊戲的「坐下批次製作」；材料、SP、存倉由遊戲處理）`);
+      let st = await statusChecked();
+      if (st.idle !== 'idle') return st.idle === 'running' ? '請先停止掛機再開始' : '掛機狀態不是「已停止」，請稍後再試';
+      const bs = await gameBatchRead(spec.arrow);
+      if (bs.running) return `遊戲已經有批次製作進行中（${bs.name}），請等它結束或在遊戲按「停止批次製作」後再開始`;
+      if (!bs.optionsPresent) return '職業頁沒有「批次製作時順便用倉庫」的選項：要停止掛機、在有卡普拉倉庫的城鎮';
+      if (bs.noStorage) return '這裡沒有卡普拉倉庫，遊戲不能自動存、領；請到有倉庫的城鎮';
+      let totalMade = 0, totalFailed = 0, totalQuivers = 0, rounds = 0, endReason = null, pending = 0;
+      const maxRounds = !s.loop ? 1 : s.maxBatches;
+      let round = 1;
+      while (round <= maxRounds) {
+        await checkpoint();
+        P().batch = round;
+        st = await statusChecked();
+        if (st.weightPercent >= GAME_CRAFT_WEIGHT_LIMIT) { endReason = `負重 ${pct(st.weightPercent)}%：遊戲規定負重 50% 以上不能坐下批次製作`; break; }
+        if (s.useSpPotions) await drinkSp();
+        const countBefore = await spec.count();
+        stage('設定遊戲的批次製作');
+        await gameBatchOption(spec.arrow, 'fetch', true, '材料用完就從倉庫領');
+        await gameBatchOption(spec.arrow, 'store', s.autoDeposit, '負重到 50% 就把這次做好的存進倉庫');
+        if (spec.arrow) await gameBatchOption(spec.arrow, 'quiver', s.makeQuivers, '做好的箭矢每 500 支做成箭矢筒', !s.makeQuivers);
+        await gameBatchOption(spec.arrow, 'buffs', s.gameBatchBuffs, '製作時自己補增益');
+        const rw = await spec.row();
+        if (!rw) {
+          if (round === 1) return spec.arrow ? `「製作箭矢」中沒有【${s.materialName}】：背包與倉庫可能都沒有這個材料` : `職業頁的「製作」中找不到${spec.label}`;
+          endReason = spec.arrow ? `「製作箭矢」中已經沒有【${s.materialName}】（材料用完）` : `職業頁的「製作」中找不到${spec.label}`;
+          break;
+        }
+        const [rowKey, rowName, bi] = rw;
+        if (!bi) { endReason = '遊戲沒有顯示「坐下批次製作」（材料或說明書可能已用完，或不在城鎮）'; break; }
+        const continuing = pending > 0;
+        let want = min(continuing ? pending : s.craftsPerBatch, bi.max);
+        pending = 0;
+        if (want < 1) { endReason = '遊戲的批次數量上限是 0（材料可能已用完）'; break; }
+        const spEach = spec.spEach;
+        if (s.useSpPotions && !spPotionsGone && spEach != null && spEach > 0) {
+          const sst = await statusChecked();
+          const bySp = Math.trunc(sst.sp / spEach);
+          if (bySp >= 1 && bySp < want) {
+            pending = want - bySp; want = bySp;
+            log(`SP ${sst.sp}/${sst.maxSp}，每次 ${spEach} SP：這一輪做 ${nf(want)} ${unit}（做完再喝藥水，不坐下等）`);
+          }
+        }
+        const w = want;
+        await act('輸入批次數量', () => spec.set(rowKey, rowName, w));
+        await waitFor(() => spec.row(), (x) => !!(x && x[2] && x[2].value === w), () => true, () => null, '設定批次數量', ACTION);
+        const check = await gameBatchRead(spec.arrow);
+        if (!check.store || check.store.checked !== s.autoDeposit || !check.fetch || check.fetch.checked !== true) throw new CraftAbort('「批次製作時順便用倉庫」的勾選狀態與設定不同，已停止（沒有按下坐下批次製作）');
+        const endLineBefore = page.batchEndLine();
+        log(`第 ${round} 輪${continuing ? '（續）' : ''}：按遊戲的「坐下批次製作」${spec.label} ×${nf(w)}`);
+        await act('按下坐下批次製作', () => spec.start(rowKey, rowName, w));
+        let runSt;
+        try { runSt = await waitFor(() => page.produceBatch(spec.arrow), (x) => x.running, (x) => x.ok, (x) => x.error, '等待遊戲開始批次製作', RESULT); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort('按下「坐下批次製作」後遊戲沒有開始（負重、SP、材料或地點？），已停止'); throw e; }
+        if (runSt.name !== spec.runningName) throw new CraftAbort(`遊戲正在批次製作的是【${runSt.name}】，不是${spec.label}，已停止`);
+        rounds = round;
+        stage(`遊戲批次製作（第 ${round} 輪）`);
+        let last = runSt, lastProgress = clock(), lastReport = clock(), readFails = 0, polls = 0;
+        for (;;) {
+          if (stop) { log('ⓘ 已停止；遊戲的批次製作仍在進行（要停止請在遊戲職業頁按「停止批次製作」）'); throw new CraftStop(); }
+          await sleep(polls++ < GB_FAST_POLLS ? GB_FIRST_POLL : GB_POLL);
+          st = await statusChecked();
+          if (st.idle === 'running') throw new CraftAbort('角色開始掛機（遊戲的批次製作已結束），已停止');
+          await nav('job');
+          const b = page.produceBatch(spec.arrow);
+          if (!b.ok) {
+            if (++readFails >= GB_READ_FAILURES) throw new CraftAbort('連續多次讀不到批次製作狀態：' + (b.error || '') + '（遊戲的批次製作可能仍在進行），已停止');
+            continue;
+          }
+          readFails = 0;
+          if (!b.running) break;
+          if (b.made + b.failed !== last.made + last.failed) lastProgress = clock();
+          last = b;
+          P().craftOk = totalMade + b.made; P().craftFail = totalFailed + b.failed; P().targetDone = totalMade + b.made;
+          P().quiversMade = totalQuivers + b.quivers; P().roundRemaining = b.remaining; P().waiting = b.waitSp;
+          P().spPercent = st.spPercent; P().weightPercent = st.weightPercent;
+          pub();
+          if (clock() - lastReport >= GB_REPORT) {
+            lastReport = clock();
+            log(`第 ${round} 輪：剩 ${nf(b.remaining)}（` + (spec.arrow ? `已做 ${nf(b.made)} 次` : `成功 ${nf(b.made)}、失敗 ${nf(b.failed)}`) + '）' + (b.waitSp ? '；等 SP 回復' : ''));
+          }
+          if (clock() - lastProgress > GB_STALL) throw new CraftAbort(`遊戲的批次製作超過 ${GB_STALL / 60000} 分鐘沒有進度，已停止（遊戲的批次製作可能仍在進行，請到遊戲確認）`);
+        }
+        P().waiting = false; P().roundRemaining = 0;
+        const countAfter = await spec.count();
+        const measured = countBefore != null && countAfter != null ? (spec.arrow ? Math.max(0, countAfter - countBefore) : Math.max(0, countAfter - countBefore + last.stored)) : 0;
+        const made = Math.max(last.made, measured);
+        totalMade += made; totalFailed += last.failed; totalQuivers += last.quivers;
+        P().craftOk = totalMade; P().craftFail = totalFailed; P().targetDone = totalMade; P().quiversMade = totalQuivers;
+        pub();
+        const early = last.remaining > 0 && made === last.made;
+        const gameReason = early || made + last.failed === 0 ? await gameBatchEndReason(endLineBefore, spec) : null;
+        log(`✅ 第 ${round} 輪結束：` + (spec.arrow ? `已做 ${nf(made)} 次` + (last.quivers > 0 ? `、箭矢筒 ${nf(last.quivers)} 個` : '') : `成功 ${nf(made)}、失敗 ${nf(last.failed)}`) +
+          (made > last.made ? '（依前後數量差）' : '') + (early ? `（遊戲在還剩約 ${nf(last.remaining)} 時結束：${gameReason || '原因請看遊戲的戰鬥訊息'}）` : ''));
+        if (gameReason) log('⚠ 遊戲結束批次製作的原因：' + gameReason);
+        if (made + last.failed === 0) { endReason = gameReason ? '遊戲結束批次製作：' + gameReason : '這一輪沒有做出任何東西（原因請看遊戲的戰鬥訊息）'; break; }
+        if (spec.arrow && s.sellArrows.length) await sellArrows(false);
+        if (pending === 0) round++;
+      }
+      const head = endReason || (rounds >= maxRounds ? `完成 ${rounds} 輪` : '結束');
+      return `${head}：${spec.label} 共 ${rounds} 輪，遊戲顯示` + (spec.arrow ? `已做約 ${nf(totalMade)} 次` + (totalQuivers > 0 ? `、箭矢筒 ${nf(totalQuivers)} 個` : '') : `成功約 ${nf(totalMade)}、失敗約 ${nf(totalFailed)}`);
+    }
+
+    async function gameBatchEndReason(lineBefore, spec) {
+      for (let i = 0; i < GB_END_TRIES; i++) {
+        const line = page.batchEndLine();
+        if (line && line !== lineBefore) {
+          const end = parseBatchEnd(line);
+          if (end && (spec.arrow || end[0] === spec.runningName)) return end[1];
+        }
+        await sleep(1000);
+      }
+      return null;
+    }
+
+    async function runHolyWaterGameBatch() {
+      const rec = d.holyWater;
+      if (!rec) return '遊戲資料中找不到聖水（天使之淚）的製作配方';
+      if (rec.item !== s.produceItemId || d.name(rec.item) !== s.produceItemName) return `設定的成品（${s.produceItemName}）不是遊戲資料的聖水，請重新選擇`;
+      setProduce(rec);
+      P().material = rec.consumed.map((m) => d.name(m.itemId)).join('、');
+      return runGameBatchLoop(produceSpec(rec));
+    }
+
+    async function gameBatchRead(arrow) {
+      await nav('job');
+      return waitFor(() => page.produceBatch(arrow), () => true, (x) => x.ok, (x) => x.error, '讀取遊戲的批次製作', ACTION);
+    }
+
+    const optOf = (b, key) => key === 'store' ? b.store : key === 'fetch' ? b.fetch : key === 'quiver' ? b.quiver : b.buffs;
+
+    async function gameBatchOption(arrow, key, value, label, optional) {
+      const b = await gameBatchRead(arrow);
+      const o = optOf(b, key);
+      if (!o) {
+        if (optional || (!value && (key === 'quiver' || key === 'buffs'))) return;
+        throw new CraftAbort(`找不到「${label}」選項（要停止掛機、在有卡普拉倉庫的城鎮），已停止`);
+      }
+      if (o.checked === value) return;
+      if (o.disabled) {
+        if (key === 'quiver') { log(`ⓘ 這個材料做的箭矢不能做成箭矢筒，略過「${label}」`); return; }
+        throw new CraftAbort(`「${label}」目前不能勾選，已停止`);
+      }
+      await act(`${value ? '勾選' : '取消'}「${label}」`, () => page.produceBatchOption(key, value, arrow));
+      try { await waitFor(() => page.produceBatch(arrow), (x) => { const y = optOf(x, key); return !!y && y.checked === value; }, (x) => x.ok, (x) => x.error, label, ACTION); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`無法${value ? '勾選' : '取消'}「${label}」，已停止`); throw e; }
+    }
+
+    async function ensureRequired(rec) {
+      if (!rec.required.length) return;
+      let inv = await inventoryPage();
+      for (const req of rec.required) {
+        const name = d.name(req.itemId);
+        const bag = inv.qty(name);
+        if (bag >= 1) continue;
+        await checkpoint();
+        stage('倉庫領取' + name);
+        const { stg, row, stored } = await storageLookup(name);
+        if (!row) { await clearStorageSearch(); throw new CraftAbort(`缺少【${name}】（製作${hwName}需要持有、不會消耗）：${notFound(stg, name)}`); }
+        await withdrawExact(name, row, 1, stored, bag);
+        log(`✅ 從倉庫領出【${name}】×1（需要持有、不會消耗；結束後留在背包）`);
+        inv = await inventoryPage();
+      }
+    }
+
+    function findProduceRow(p) {
+      const rows = p.rows.filter((x) => x.key === hw.key);
+      if (rows.length > 1) throw new CraftAbort('「製作」中有重複的項目，已停止');
+      const row = rows[0];
+      if (!row) return null;
+      if (row.name !== hwName) throw new CraftAbort(`「製作」中的成品名稱與預期不同（${row.name}），已停止`);
+      if (hw.skillName && row.skill !== hw.skillName) throw new CraftAbort(`「製作」中的技能名稱與預期不同（${row.skill}），已停止`);
+      const cmp = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1];
+      const shown = row.mats.map((m) => [m.name, m.qty]).sort(cmp);
+      const data = hw.mats.map((m) => [d.name(m.itemId), m.qty]).sort(cmp);
+      if (JSON.stringify(shown) !== JSON.stringify(data))
+        throw new CraftAbort(`遊戲畫面的${hwName}材料（${row.mats.map((m) => `${m.name} ×${m.qty}`).join('、')}）與遊戲資料（${data.map((x) => `${x[0]} ×${x[1]}`).join('、')}）不同，已停止`);
+      if (hw.sp != null && row.sp !== hw.sp) log(`ⓘ 畫面上的 SP 消耗（${row.sp}）與遊戲資料（${hw.sp}）不同，以畫面為準`);
+      return row;
+    }
+
+    async function producePage() {
+      await nav('job');
+      return waitFor(() => page.produce(), () => true, (x) => x.ok, (x) => x.error, '讀取職業頁的「製作」', ACTION);
+    }
+
+    async function produceChunk(chunk0, perCraft) {
+      stage('製作' + hwName);
+      const before = await inventoryPage();
+      const hwBefore = before.qty(hwName);
+      const row = findProduceRow(await producePage());
+      if (!row) throw new CraftAbort(`「製作」中找不到${hwName}`);
+      const haveN = have(row, bottle);
+      const matsBefore = new Map();
+      for (const m of row.mats) matsBefore.set(m.name, (matsBefore.get(m.name) || 0) + m.have);
+      const chunk = min(chunk0, min(Math.trunc(haveN / perCraft), row.max));
+      if (chunk < 1) return 0;
+      await act('設定製作數量', () => page.produceSet(row.key, row.name, chunk));
+      await waitFor(() => page.produce(), (p) => { const x = findProduceRow(p); return !!x && x.value === chunk; }, (x) => x.ok, (x) => x.error, '設定製作數量', ACTION);
+      log(`製作${hwName} ×${chunk}（成功率 ${row.rate}%${row.rateMax !== row.rate ? '–' + row.rateMax + '%' : ''}）…`);
+      await act('按下製作', () => page.produceClick(row.key, row.name, chunk));
+      P().waiting = true; pub();
+      let after = null;
+      const start = clock();
+      while (clock() - start < RESULT) {
+        await sleep(POLL);
+        const p = page.produce();
+        if (p.ok) { const pr = findProduceRow(p); if (pr && have(pr, bottle) <= haveN - chunk * perCraft) { after = p; break; } }
+      }
+      P().waiting = false;
+      if (!after) after = page.produce();
+      const afterRow = after.ok ? findProduceRow(after) : null;
+      const nowHave = afterRow ? have(afterRow, bottle) : haveN;
+      const usedBottles = haveN - nowHave;
+      if (usedBottles <= 0) {
+        P().craftFail++;
+        if (++failures >= MAX_FAILURES) throw new CraftAbort('連續多次按下製作都沒有結果，已停止');
+        log(`⚠ 製作沒有結果（第 ${failures} 次），稍後重試`);
+        pub();
+        return 0;
+      }
+      failures = 0;
+      const tries = Math.trunc(usedBottles / perCraft);
+      if (afterRow && usedBottles === tries * perCraft) {
+        for (const m of hw.mats) {
+          const mn = d.name(m.itemId);
+          const used = (matsBefore.get(mn) || 0) - have(afterRow, mn);
+          if (used !== tries * m.qty) throw new CraftAbort(m.qty === 0 ? `製作後【${mn}】（需要持有、不會消耗）的數量變化了（−${used}），與預期不同，已停止` : `製作後【${mn}】減少 ${used}，與預期的 ${tries} 次 × ${m.qty} 不同，已停止`);
+        }
+      } else if (usedBottles !== tries * perCraft) throw new CraftAbort(`製作後${bottle}減少 ${usedBottles}，不是每次 ${perCraft} 的倍數，已停止`);
+      const inv = await inventoryPage();
+      const made = inv.qty(hwName) - hwBefore;
+      if (made < 0 || made > tries) throw new CraftAbort(`製作後${hwName}的數量變化不合理（+${made}，用掉${bottle} ${usedBottles}），已停止`);
+      P().consumed += usedBottles;
+      P().craftOk += made;
+      P().craftFail += tries - made;
+      inc(loose, hw.item, made);
+      inc(P().arrowsMade, hwName, made);
+      targetArrowsMade += made;
+      P().targetDone = targetArrowsMade;
+      log(`✅ 用掉${bottle} ×${usedBottles}，背包${hwName} +${made}` + (tries > made ? `（失敗 ${tries - made}）` : '') + `；累計 ${targetArrowsMade}/${s.targetCount}`);
+      pub();
+      return tries;
+    }
+
+    // ───────── 頁面與等待 ─────────
+
+    async function checkpoint() {
+      if (stop) throw new CraftStop();
+      if (!E.paused) return;
+      const prev = P().stage;
+      stage('已暫停');
+      log('⏸ 已暫停');
+      while (E.paused) { if (stop) throw new CraftStop(); await sleep(500); }
+      log('▶ 繼續');
+      stage(prev);
+    }
+
+    async function statusChecked() {
+      let st = page.status();
+      if (st.ok && st.superseded) throw new CraftAbort('這隻角色在別的視窗或裝置開啟了（遊戲畫面已不再更新），已停止；請關閉其他地方後再開始');
+      if (st.ok && st.livePaused && clock() - lastResume >= RESUME_GAP) {
+        lastResume = clock();
+        log('📡 遊戲已暫停即時畫面（一段時間沒有操作），按「繼續」接回即時資料');
+        const a = page.resumeLive();
+        if (!a.ok) log('⚠ 無法按「繼續」：' + a.error);
+        await sleep(2000);
+        st = page.status();
+      }
+      if (!st.ok) throw new CraftAbort(st.error || '無法讀取角色狀態');
+      if (st.idle === '' || st.idle === 'mixed') throw new CraftAbort('讀不到掛機狀態');
+      if ((st.isFloat ? 'float' : 'classic') !== layout) throw new CraftAbort('遊戲介面在執行中切換了（傳統／新版），已停止');
+      const now = currentCharacter ? currentCharacter() : null;
+      if (now && character && now !== character) throw new CraftAbort(`角色已切換（${character} → ${now}），已停止`);
+      P().spPercent = st.spPercent; P().weightPercent = st.weightPercent;
+      return st;
+    }
+
+    async function nav(p, ignoreStop) {
+      let st = page.status();
+      if (st.ok && st.isOn(p)) return;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await act('切換頁面', () => page.nav(p), ignoreStop);
+        if (layout !== 'float' || attempt === 3) { await waitStatus('切換頁面', ignoreStop, (x) => x.isOn(p)); return; }
+        const start = clock();
+        while (clock() - start < ACTION / 4) {
+          await sleep(POLL);
+          st = page.status();
+          if (st.ok && st.isOn(p)) return;
+        }
+      }
+    }
+
+    async function jobPage() { await nav('job'); return waitJob('讀取職業頁', ACTION, () => true); }
+    async function inventoryPage() { await nav('inventory'); return waitInv('讀取背包', ACTION, () => true); }
+
+    async function storagePage(query) {
+      query = query || '';
+      await nav('storage');
+      let stg;
+      try { stg = await waitStorage('讀取倉庫', RESULT, (x) => !x.loading); }
+      catch (e) { if (e instanceof CraftAbort) throw new CraftAbort('倉庫清單一直顯示「讀取中…」，搜尋結果尚未載入，已停止'); throw e; }
+      if (!stg.hasSearch) throw new CraftAbort('找不到倉庫的搜尋框（搜尋背包與倉庫的物品），已停止');
+      if (stg.query !== query || !stg.tabAll) {
+        await act(`倉庫搜尋「${query}」`, () => page.storageFilter(query));
+        try { stg = await waitStorage('倉庫搜尋', ACTION, (x) => !x.loading && x.query === query && x.tabAll); }
+        catch (e) { if (e instanceof CraftAbort) throw new CraftAbort(`倉庫搜尋「${query}」沒有生效，已停止`); throw e; }
+      }
+      const sig = (rows) => rows.map((x) => x.key + ':' + x.qty).join('|');
+      for (let i = 0; i < 10; i++) {
+        await sleep(POLL);
+        const again = page.storage();
+        if (!again.ok) throw new CraftAbort(again.error || '無法讀取倉庫');
+        const same = !again.loading && again.query === query && sig(again.withdraw) === sig(stg.withdraw) && sig(again.deposit) === sig(stg.deposit);
+        stg = again;
+        if (same) return stg;
+      }
+      throw new CraftAbort('倉庫搜尋結果一直在變動，已停止');
+    }
+
+    async function act(what, a, ignoreStop) {
+      if (stop && !ignoreStop) throw new CraftStop();
+      await sleep(GAP);
+      const res = await a();
+      if (!res.ok) throw new CraftAbort(`${what}失敗：${res.error}`);
+    }
+
+    async function actRetry(what, a) {
+      let res = { ok: false, error: '' };
+      for (let i = 0; i < 3; i++) { await sleep(GAP); res = await a(); if (res.ok) return; }
+      throw new CraftAbort(`${what}失敗：${res.error}`);
+    }
+
+    async function waitFor(read, ok, valid, err, what, timeout, ignoreStop) {
+      const start = clock();
+      let last;
+      for (;;) {
+        if (stop && !ignoreStop) throw new CraftStop();
+        last = await read();
+        if (valid(last) && ok(last)) return last;
+        if (clock() - start >= timeout) break;
+        await sleep(POLL);
+      }
+      throw new CraftAbort(`${what}：${valid(last) ? '畫面沒有出現預期的結果' : err(last)}（${Math.trunc(timeout / 1000)} 秒），已停止`);
+    }
+
+    const waitStatus = (what, ignoreStop, ok) => waitFor(() => page.status(), ok, (x) => x.ok, (x) => x.error, what, ACTION, ignoreStop);
+    const waitJob = (what, timeout, ok) => waitFor(() => page.job(), ok, (x) => x.ok, (x) => x.error, what, timeout);
+    const waitInv = (what, timeout, ok) => waitFor(() => page.inventory(), ok, (x) => x.ok, (x) => x.error, what, timeout);
+    const waitStorage = (what, timeout, ok) => waitFor(() => page.storage(), ok, (x) => x.ok, (x) => x.error, what, timeout);
+
+    async function waitJobOrNull(timeout, ok) {
+      const start = clock();
+      while (clock() - start < timeout) {
+        await sleep(POLL);
+        const j = page.job();
+        if (j.ok && ok(j)) return j;
+      }
+      return null;
+    }
+
+    return Object.assign(E, {
+      run, readStorageItems, detectSpPotions,
+      requestStop() { stop = true; },
+      pause() { E.paused = true; },
+      resume() { E.paused = false; },
+    });
+  }
+
+
   // ── 保持螢幕亮著（執行自動功能時） ──
   let wakeLock = null, wakeWanted = false;
   async function keepAwake(on) {
@@ -11041,6 +13189,94 @@
     keepAwake(true);
     ref.engine.run(o).finally(() => { busy = ''; keepAwake(false); refBump(); });
     refBump();
+  }
+
+
+  // ── 🏹 自動製作／購買面板的狀態（設定記住在 localStorage） ──
+  const craft = { s: craftLoad(), data: null, note: '先按「📥 讀取遊戲資料」（要在遊戲中；會讀取遊戲內建的配方資料，不會操作畫面）。', log: [], ver: 0, engine: null,
+    storeItems: null, spList: null };
+  const craftBump = () => { craft.ver++; ui.render(); };
+  function craftLog(line) {
+    const t = new Date();
+    craft.log.unshift(`[${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}] ${line}`);
+    if (craft.log.length > 150) craft.log.length = 150;
+    craftBump();
+  }
+  let craftPubAt = 0;
+  craft.engine = makeCraftEngine(craftLog, () => {
+    const t = Date.now();   // 進度更新很頻繁：最多每 0.5 秒重畫一次
+    if (t - craftPubAt < 500) return;
+    craftPubAt = t; craftBump();
+  }, () => (st.screen === 'game' ? readCharacterName() || st.name || null : null));
+  const craftSave = () => store.set('craft', craft.s);
+
+  async function craftLoadData() {
+    if (busy || craft.engine.running) return;
+    if (st.screen !== 'game') { craft.note = '請先進入角色'; craftBump(); return; }
+    busy = '讀取遊戲資料'; craft.note = '讀取遊戲資料中…'; craftBump();
+    try {
+      const [data, err] = await cpage.data();
+      if (!data) throw new Error(err || '無法讀取遊戲資料');
+      craft.data = data;
+      craftFixSettings();
+      craft.note = `遊戲資料：箭矢配方 ${data.recipes.length} 種、配藥 ${data.pharmacy.length} 種、SP 藥水 ${data.spItems.length} 種`;
+    } catch (e) {
+      craft.note = '⚠ ' + (e.message || e);
+    } finally {
+      busy = ''; craftBump();
+    }
+  }
+
+  /** 遊戲資料讀到後，補上設定裡要用的物品 ID（聖水、購物清單）。 */
+  function craftFixSettings() {
+    const s = craft.s, d = craft.data;
+    if (!d) return;
+    if (s.job === 'HOLY_WATER' && d.holyWater) { s.produceItemId = d.holyWater.item; s.produceItemName = d.name(d.holyWater.item); }
+    s.shopList = s.shopList.map((w) => {
+      const it = w.name === MEDICINE_BOWL_NAME ? d.medicineBowl : d.itemByName(w.name);
+      return it ? { itemId: it.id, name: w.name, target: w.target } : null;
+    }).filter(Boolean);
+    if (s.packArrowId && d.name(s.packArrowId) !== s.packArrowName) { const it = d.itemByName(s.packArrowName); if (it) s.packArrowId = it.id; }
+  }
+
+  async function craftReadOnly(what, fn) {
+    if (busy || craft.engine.running) return;
+    if (st.screen !== 'game' || !craft.data) { craft.note = '請先進入角色並讀取遊戲資料'; craftBump(); return; }
+    busy = what; craft.note = what + '中…（會切換遊戲的頁面）'; craftBump();
+    try { craft.note = await fn(); }
+    catch (e) { craft.note = '⚠ ' + (e.message || e); }
+    finally { busy = ''; craftBump(); }
+  }
+  const craftReadStorage = () => craftReadOnly('讀取倉庫材料', async () => {
+    const d = craft.data;
+    const [items, err] = await craft.engine.readStorageItems(d, (n) => d.isMaterial(n));
+    if (err) return '⚠ ' + err;
+    craft.storeItems = items;
+    return `倉庫：材料 ${items.length} 種`;
+  });
+  const craftDetectSp = () => craftReadOnly('偵測 SP 藥水', async () => {
+    const [list, err] = await craft.engine.detectSpPotions(craft.data);
+    if (list.length) craft.spList = list;
+    return err ? '⚠ ' + err : `SP 藥水：${list.filter((x) => x[1] + x[2] > 0).length} 種有存貨`;
+  });
+
+  function craftStart() {
+    if (busy || craft.engine.running) return;
+    if (st.screen !== 'game') { craft.note = '請先進入角色'; craftBump(); return; }
+    const d = craft.data, s = craft.s;
+    if (!d) { craft.note = '請先按「📥 讀取遊戲資料」'; craftBump(); return; }
+    craftFixSettings();
+    const bad = craftValidate(s);
+    if (bad) { craft.note = '⚠ ' + bad; craftBump(); return; }
+    craftSave();
+    const shop = s.job === 'SHOPPING' || s.job === 'PACK_QUIVERS' && s.packSource === 'SHOP' || s.job === 'HOLY_WATER' && !s.useGameBatch && s.buyEnabled && s.bottleSource !== 'STORAGE_ONLY' || s.job === 'PHARMACY' && !s.useGameBatch && s.pharmacyBuy;
+    const who = readCharacterName() || st.name || '';
+    if (!confirm(`開始${CJOB_NAME[s.job]}？\n\n${who}\n\n會操作背包、倉庫${shop ? '、商店' : ''}，並依設定消耗材料、Zeny 與倉庫費。要先停止掛機、在有卡普拉服務的城鎮。` +
+      (shop ? `\n購買預算：${nf(s.maxBudgetZeny)} Zeny` : '') + '\n\n執行中請停在這個分頁、不要鎖定螢幕（會自動保持螢幕亮著）。')) return;
+    busy = '自動製作';
+    keepAwake(true);
+    craft.engine.run(s, d).finally(() => { busy = ''; keepAwake(false); craftBump(); });
+    craftBump();
   }
 
   // ───────── 介面：懸浮按鈕＋面板（Shadow DOM，遊戲更新畫面不會洗掉） ─────────
@@ -11269,13 +13505,187 @@
       body.append(el('div', { class: 'log', textContent: ref.log.join('\n') || '（沒有紀錄）' }));
     }
 
+    function renderCraft(body) {
+      const E = craft.engine, running = E.running, s = craft.s, d = craft.data, p = E.progress;
+      const reb = () => { craftSave(); lastHtmlKey = ''; render(); };
+      const span = (t) => el('span', { textContent: t, style: 'font-size:14px' });
+      const num = (pre, val, post, on, w) => el('div', { class: 'row', style: 'align-items:center' }, span(pre),
+        el('input', { type: 'number', inputMode: 'numeric', value: String(val), disabled: running,
+          style: `width:${w || 90}px;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px`,
+          on: { input: (e) => { const v = parseInt(e.target.value, 10); on(Number.isFinite(v) ? v : 0); }, change: craftSave } }), span(post || ''));
+      const chk = (t, v, on) => check(t, v, (x) => { if (!running) { on(x); reb(); } });
+      const sel = (label, options, value, on) => el('label', { style: 'display:block;font-size:14px;margin:4px 0' }, label,
+        el('select', { disabled: running, style: 'width:100%;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px;margin-top:2px',
+          on: { change: (e) => { on(e.target.value); reb(); } } },
+          ...options.map(([v, t]) => el('option', { value: String(v), textContent: t, selected: String(v) === String(value) }))));
+      const multi = (list, chosen, on) => el('div', {}, ...list.map(([v, t]) => chk(t, chosen.includes(v), (x) => on(v, x))));
+      const sec = (t) => body.append(el('div', { class: 'sec', textContent: t }));
+      const note = (t, style) => body.append(el('div', { class: 'note', textContent: t, style: style || '' }));
+
+      sec('🏹 自動製作／購買' + (running ? '（執行中）' : ''));
+      note('材料、配方、重量都來自遊戲內建的資料；每一步都會核對背包與倉庫的數量，和預期不同就停止。');
+      const status = running ? (E.paused ? '⏸ 已暫停' : '▶ ' + (p.stage || '執行中') + (p.waiting ? '（等待遊戲回應）' : '')) : p.lastStop ? '■ ' + p.lastStop : '';
+      if (status) body.append(el('div', { class: 'status', textContent: status }));
+      if (running || p.lastStop) {
+        note(`第 ${p.batch} 批｜完成 ${p.targetDone}${p.targetTotal > 0 && s.job !== 'SHOPPING' ? '/' + p.targetTotal : ''}｜成功 ${p.craftOk}｜失敗 ${p.craftFail}｜SP ${Math.trunc(p.spPercent)}%｜負重 ${p.weightPercent.toFixed(1)}%` +
+          (p.withdrawn + p.bought + p.depositRuns > 0 ? `\n領 ${p.withdrawn}｜買 ${p.bought}（${nf(p.zenySpent)} Zeny）｜存倉 ${p.depositRuns} 次` : '') +
+          (p.quiversMade > 0 ? `｜箭矢筒 ${p.quiversMade}` : '') + (p.roundRemaining > 0 ? `｜這輪剩 ${p.roundRemaining}` : ''));
+      }
+      body.append(el('div', { class: 'row' },
+        btn('▶ 開始', craftStart, { disabled: running || !!busy || !d }),
+        btn(running && E.paused ? '▶ 繼續' : '⏸ 暫停', () => { if (!running) return; if (E.paused) E.resume(); else E.pause(); craftBump(); }, { disabled: !running }),
+        btn('■ 停止', () => E.requestStop(), { disabled: !running })));
+      if (!running) {
+        body.append(el('div', { class: 'row' }, btn('📥 讀取遊戲資料', craftLoadData, { disabled: !!busy })));
+        note(craft.note);
+      }
+
+      if (d && !running) {
+        sec('工作');
+        body.append(sel('', CJOBS.map((j) => [j, CJOB_NAME[j]]), s.job, (v) => { s.job = v; craftFixSettings(); }));
+        const gameBatch = (unit, max) => {
+          body.append(chk('使用遊戲的「坐下批次製作」（遊戲自己坐下、存領倉庫）', s.useGameBatch, (x) => { s.useGameBatch = x; }));
+          if (!s.useGameBatch) return false;
+          body.append(num('每輪 ', s.craftsPerBatch, `${unit}（1～${nf(max)}）`, (v) => { s.craftsPerBatch = v; }));
+          return true;
+        };
+
+        if (s.job === 'MAKE_ARROWS') {
+          sec('材料與目標');
+          const list = d.recipes.slice().sort((a, b) => d.name(a.source).localeCompare(d.name(b.source)));
+          const recipe = d.recipe(s.materialId) && d.name(s.materialId) === s.materialName ? d.recipe(s.materialId) : null;
+          body.append(sel('材料', [[0, '（請選擇）'], ...list.map((r) => [r.source, d.recipeText(r)])], recipe ? s.materialId : 0, (v) => {
+            const r = d.recipe(+v);
+            if (!r) { s.materialId = 0; s.materialName = ''; return; }
+            s.materialId = r.source; s.materialName = d.name(r.source); s.targetArrowId = r.make[0].itemId;
+            const outs = r.make.map((m) => d.name(m.itemId));
+            s.sellArrows = s.sellArrows.filter((n) => outs.includes(n));
+          }));
+          if (gameBatch('次', 10000)) {
+            body.append(chk('做好的箭矢每 500 支做成箭矢筒（遊戲選項）', s.makeQuivers, (x) => { s.makeQuivers = x; }));
+            body.append(chk('製作時自己補增益（遊戲選項）', s.gameBatchBuffs, (x) => { s.gameBatchBuffs = x; }));
+          } else if (recipe) {
+            body.append(sel('計算目標的箭矢', recipe.make.map((m) => [m.itemId, d.name(m.itemId)]), s.targetArrowId, (v) => { s.targetArrowId = +v; }));
+            body.append(num('目標 ', s.targetCount, s.targetQuivers ? '筒' : '支', (v) => { s.targetCount = v; }));
+            body.append(chk('以箭矢筒計算目標', s.targetQuivers, (x) => { s.targetQuivers = x; }));
+            body.append(num('每批從倉庫領材料 ', s.materialsPerBatch, '個', (v) => { s.materialsPerBatch = v; }));
+            body.append(chk('自動做成箭矢筒（每 500 支 1 筒；零頭留在背包湊下次）', s.makeQuivers, (x) => { s.makeQuivers = x; }));
+          }
+          if (recipe) {
+            body.append(el('div', { class: 'note', textContent: '做完賣給商店的箭矢（只賣這個材料做出的；不勾＝不賣）：' }));
+            body.append(multi(recipe.make.map((m) => [d.name(m.itemId), d.name(m.itemId)]), s.sellArrows, (n, x) => { s.sellArrows = x ? [...s.sellArrows, n] : s.sellArrows.filter((y) => y !== n); }));
+          }
+        } else if (s.job === 'PACK_QUIVERS') {
+          sec('箭矢與來源');
+          const arrows = [...d.quiverByArrow.keys()].sort((a, b) => d.name(a).localeCompare(d.name(b)));
+          body.append(sel('箭矢（每 500 支做成 1 個箭矢筒）', arrows.map((a) => [a, `${d.name(a)} → ${d.name(d.quiverByArrow.get(a).quiverId)}`]), s.packArrowId, (v) => { s.packArrowId = +v; s.packArrowName = d.name(+v); }));
+          body.append(sel('來源', [['SHOP', '商店購買'], ['STORAGE', '倉庫領取']], s.packSource, (v) => { s.packSource = v; }));
+          body.append(num('目標 ', s.targetCount, '筒', (v) => { s.targetCount = v; }));
+          body.append(num('每批最多 ', s.quiversPerBatch, '筒（1～100）', (v) => { s.quiversPerBatch = v; }));
+          if (s.packSource === 'SHOP') body.append(num('購買預算 ', s.maxBudgetZeny, 'Zeny', (v) => { s.maxBudgetZeny = v; }, 120));
+          body.append(num('可以用背包原有的箭矢 ', s.allowBagArrows, '支', (v) => { s.allowBagArrows = v; }));
+        } else if (s.job === 'HOLY_WATER') {
+          sec('聖水');
+          const hw = d.holyWater;
+          note(hw ? d.produceText(hw) + `（${hw.skillName}）` : '遊戲資料中找不到聖水配方');
+          if (gameBatch('個', 10000)) {
+            body.append(chk('製作時自己補增益（遊戲選項）', s.gameBatchBuffs, (x) => { s.gameBatchBuffs = x; }));
+          } else {
+            body.append(num('目標 ', s.targetCount, '個', (v) => { s.targetCount = v; }));
+            body.append(num('每批空瓶最多 ', s.materialsPerBatch, '個', (v) => { s.materialsPerBatch = v; }));
+            body.append(sel('空瓶來源', [['STORAGE_FIRST', '倉庫優先，不夠時商店補貨'], ['STORAGE_ONLY', '只從倉庫領取'], ['SHOP_ONLY', '只從商店購買']], s.bottleSource, (v) => { s.bottleSource = v; }));
+            if (s.bottleSource !== 'STORAGE_ONLY') {
+              body.append(chk('啟用商店購買', s.buyEnabled, (x) => { s.buyEnabled = x; }));
+              body.append(num('每批最多買 ', s.buyPerBatch, '個', (v) => { s.buyPerBatch = v; }));
+              body.append(num('購買預算 ', s.maxBudgetZeny, 'Zeny', (v) => { s.maxBudgetZeny = v; }, 120));
+              body.append(chk('這裡沒賣就飛到有賣的城鎮買（遊戲的「前往其他地圖」，買完飛回來）', s.travelToBuy, (x) => { s.travelToBuy = x; }));
+            }
+          }
+        } else if (s.job === 'PHARMACY') {
+          sec('配藥');
+          const list = d.pharmacy;
+          const rec = d.pharmacyRecipe(s.produceItemId) && d.name(s.produceItemId) === s.produceItemName ? d.pharmacyRecipe(s.produceItemId) : null;
+          body.append(sel('成品', [[0, '（請選擇）'], ...list.map((r) => [r.item, d.produceText(r)])], rec ? s.produceItemId : 0, (v) => {
+            s.produceItemId = +v; s.produceItemName = +v ? d.name(+v) : '';
+          }));
+          if (gameBatch('個', 10000)) {
+            body.append(chk('製作時自己補增益（遊戲選項）', s.gameBatchBuffs, (x) => { s.gameBatchBuffs = x; }));
+          } else {
+            body.append(num('目標 ', s.targetCount, '個', (v) => { s.targetCount = v; }));
+            body.append(num('每批最多做 ', s.craftsPerBatch, '個（1～1000）', (v) => { s.craftsPerBatch = v; }));
+            note('藥缽：遊戲每次配藥都會用掉 1 個，會自動加上。');
+            note('另外從倉庫領的材料（每做 1 個用 1 個）：' + (s.pharmacyExtras.map((x) => `${x.name} ×${x.perCraft}`).join('、') || '沒有'));
+            body.append(el('div', { class: 'row' }, btn('📦 讀取倉庫材料', craftReadStorage, { disabled: !!busy })));
+            if (craft.storeItems) {
+              body.append(multi(craft.storeItems.map(([n, q]) => [n, `${n}（倉庫 ${nf(q)}）`]), s.pharmacyExtras.map((x) => x.name), (n, x) => {
+                s.pharmacyExtras = x ? [...s.pharmacyExtras, { name: n, perCraft: 1 }] : s.pharmacyExtras.filter((y) => y.name !== n);
+              }));
+            } else if (s.pharmacyExtras.length) {
+              body.append(btn('清除另外領的材料', () => { s.pharmacyExtras = []; reb(); }));
+            }
+            body.append(chk('材料不夠時到商店買，買完存倉', s.pharmacyBuy, (x) => { s.pharmacyBuy = x; }));
+            if (s.pharmacyBuy) {
+              note('可以買：');
+              body.append(multi(PHARMACY_BUY.map((n) => [n, n]), s.pharmacyBuyNames, (n, x) => { s.pharmacyBuyNames = x ? [...s.pharmacyBuyNames, n] : s.pharmacyBuyNames.filter((y) => y !== n); }));
+              body.append(num('買到背包＋倉庫共 ', s.pharmacyStockTarget, '個（倉庫同一種最多 50,000）', (v) => { s.pharmacyStockTarget = v; }, 100));
+              body.append(num('購買預算 ', s.maxBudgetZeny, 'Zeny', (v) => { s.maxBudgetZeny = v; }, 120));
+              body.append(chk('這裡沒賣就飛到有賣的城鎮買（買完飛回來）', s.travelToBuy, (x) => { s.travelToBuy = x; }));
+            }
+          }
+        } else if (s.job === 'SHOPPING') {
+          sec('要買的東西（買到目標數量）');
+          body.append(multi(SHOP_BUY.map((n) => [n, n]), s.shopList.map((w) => w.name), (n, x) => {
+            if (!x) { s.shopList = s.shopList.filter((w) => w.name !== n); return; }
+            const it = n === MEDICINE_BOWL_NAME ? d.medicineBowl : d.itemByName(n);
+            if (!it) { craft.note = `⚠ 遊戲資料中找不到【${n}】`; return; }
+            s.shopList = [...s.shopList, { itemId: it.id, name: n, target: 100 }];
+          }));
+          for (const w of s.shopList) body.append(num(`${w.name} 買到 `, w.target, '個', (v) => { w.target = v; }));
+          body.append(chk('買到的存進倉庫（目標＝背包＋倉庫；倉庫同一種最多 50,000）', s.shopDeposit, (x) => { s.shopDeposit = x; }));
+          body.append(num('購買預算 ', s.maxBudgetZeny, 'Zeny', (v) => { s.maxBudgetZeny = v; }, 120));
+          body.append(num('負重上限 ', s.maxWeightPercent, '%（5～89）', (v) => { s.maxWeightPercent = v; }, 70));
+          body.append(chk('這裡沒賣就飛到有賣的城鎮買（遊戲的「前往其他地圖」，買完飛回來）', s.travelToBuy, (x) => { s.travelToBuy = x; }));
+        }
+
+        if (s.job !== 'SHOPPING') {
+          const gb = s.useGameBatch && s.job !== 'PACK_QUIVERS';
+          sec('批次與負重');
+          if (!gb) body.append(num('負重上限 ', s.maxWeightPercent, '%（5～89；製作時最多 49%）', (v) => { s.maxWeightPercent = v; }, 70));
+          body.append(chk('循環（一批做完再做下一批）', s.loop, (x) => { s.loop = x; }));
+          body.append(num('最多 ', s.maxBatches, gb ? '輪' : '批', (v) => { s.maxBatches = v; }, 70));
+          body.append(chk(gb ? '負重到 50% 就把這次做好的存進倉庫（遊戲選項）' : '自動存入倉庫（只存這次做出的數量）', s.autoDeposit, (x) => { s.autoDeposit = x; }));
+          if (s.job !== 'PACK_QUIVERS' && !s.useGameBatch) {
+            sec('SP');
+            body.append(chk('SP 不足時自動坐下', s.autoSit, (x) => { s.autoSit = x; }));
+            body.append(num('低於 ', s.sitBelowPercent, '% 坐下', (v) => { s.sitBelowPercent = v; }, 70));
+            body.append(num('恢復到 ', s.standAtPercent, '% 站起', (v) => { s.standAtPercent = v; }, 70));
+          }
+          if (s.job !== 'PACK_QUIVERS') {
+            sec('SP 藥水');
+            body.append(chk('喝 SP 藥水（不坐下等 SP）', s.useSpPotions, (x) => { s.useSpPotions = x; }));
+            if (s.useSpPotions) {
+              body.append(num('喝到 SP ', s.spPotionTargetPercent, '%', (v) => { s.spPotionTargetPercent = v; }, 70));
+              body.append(num('背包沒有時每次從倉庫領 ', s.spPotionWithdraw, '個', (v) => { s.spPotionWithdraw = v; }, 70));
+              body.append(el('div', { class: 'row' }, btn('🔎 偵測 SP 藥水', craftDetectSp, { disabled: !!busy })));
+              note('使用（不勾＝所有只補 SP 的藥水）：');
+              const all = craft.spList || d.spItems.map((it) => [it, null, null]);
+              body.append(multi(all.map(([it, stored, bag]) => [it.name, `${it.name}（${spHealText(it)}${stored == null ? '' : `；倉庫 ${stored}、背包 ${bag}`}）`]), s.spPotionItems,
+                (n, x) => { s.spPotionItems = x ? [...s.spPotionItems, n] : s.spPotionItems.filter((y) => y !== n); }));
+            }
+          }
+        }
+        note('執行中請停在這個分頁、不要鎖定螢幕（會自動保持螢幕亮著）。要先停止掛機、在有卡普拉服務的城鎮。');
+      }
+      body.append(el('div', { class: 'log', textContent: craft.log.join('\n') || '（沒有紀錄）' }));
+    }
+
     function render() {
       if (!bubble) return;
       bubble.classList.toggle('alert', st.select === 'STOPPED');
       if (!open) return;
       if (root.activeElement && root.activeElement.tagName === 'INPUT' && root.activeElement.type !== 'checkbox') return;   // 打字中不重畫
       // 狀態列每次更新；整個面板只在內容改變時重畫（避免打斷點擊）
-      const key = JSON.stringify([tab, storeSub, ref.ver, busy, mail.mode, mail.note, mail.progress, mail.log.length, mail.log[0], mail.items.length, mail.listMode, mail.engine.running, mail.friends && mail.friends.length, drops.loading, drops.error, drops.text, !!dropDb, cfg, st.screen, st.name, st.select, st.message, !!st.switching, logLines.length, logLines[0], diag && diag.length, Math.ceil(st.reenterAt / 1000), idleState()]);
+      const key = JSON.stringify([tab, storeSub, ref.ver, craft.ver, busy, mail.mode, mail.note, mail.progress, mail.log.length, mail.log[0], mail.items.length, mail.listMode, mail.engine.running, mail.friends && mail.friends.length, drops.loading, drops.error, drops.text, !!dropDb, cfg, st.screen, st.name, st.select, st.message, !!st.switching, logLines.length, logLines[0], diag && diag.length, Math.ceil(st.reenterAt / 1000), idleState()]);
       if (key === lastHtmlKey) return;
       lastHtmlKey = key;
       const b = binding(cfg.slot);
@@ -11296,10 +13706,10 @@
         body.append(el('div', { class: 'row' },
           btn('📮 自動寄信', () => { storeSub = 'mail'; lastHtmlKey = ''; render(); }, { class: storeSub === 'mail' ? 'on' : '' }),
           btn('🔨 自動精煉', () => { storeSub = 'refine'; lastHtmlKey = ''; render(); }, { class: storeSub === 'refine' ? 'on' : '' }),
-          btn('🏹 自動製作', () => {}, { disabled: true })));
+          btn('🏹 自動製作', () => { storeSub = 'craft'; lastHtmlKey = ''; render(); }, { class: storeSub === 'craft' ? 'on' : '' })));
         if (storeSub === 'refine') renderRefine(body);
+        else if (storeSub === 'craft') renderCraft(body);
         else {
-        body.append(el('div', { class: 'note', textContent: '自動製作會在之後的版本加入。' }));
         body.append(el('div', { class: 'sec', textContent: '📮 自動寄信' + (running ? '（執行中）' : '') }));
         if (mail.progress) body.append(el('div', { class: 'status', textContent: (running ? '▶ ' : '■ ') + mail.progress }));
         const modes = [['player', '寄給玩家'], ['guildDeposit', '存入公會倉庫'], ['guildWithdraw', '公會倉庫取出']];
