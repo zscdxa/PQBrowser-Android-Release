@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.3.1
+// @version      0.3.2
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -27,7 +27,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.3.1';
+  const VERSION = '0.3.2';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -10081,7 +10081,7 @@
         const grid = el('div', { class: 'row' });
         for (const s of slotKeys(cfg.group)) {
           const sb = binding(s);
-          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (!guarded()) startSwitch(s); } } }, s, el('small', { textContent: sb ? sb.name : '（未固定）' }));
+          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (guarded()) return; startSwitch(s); if (open) toggle(); } } }, s, el('small', { textContent: sb ? sb.name : '（未固定）' }));
           grid.append(bt);
         }
         body.append(grid);
