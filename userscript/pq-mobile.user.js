@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.6.0
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.8.0
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢、統計歸零、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -7155,6 +7155,117 @@
 
   }
   if (store.get('statusPicker', true)) { try { runStatusPicker(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  // v0.7.0：配置檔名稱自動帶入、怪物控制「全部加入」（和電腦版、Android 共用）
+  function runProfileName() {
+// 配置檔名稱自動帶入（電腦版 v0.27.38 移植到 Android v0.13.0）
+// 掛機設定「配置檔（多組掛機設定）」：在「選擇配置」選了一個配置，下方「配置名稱」欄自動填入同樣的名稱
+// （方便改完設定後按「把目前的設定另存」覆寫同一個配置；覆寫前遊戲自己會問「已經有…，要覆寫嗎？」）。
+// 只填名稱欄，不按任何按鈕；不讀寫 Cookie／儲存空間、不連網。
+(() => {
+  const FLAG = '__PQ_PROFILE_NAME__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  function fill(select) {
+    const name = select.value;
+    if (!name) return;
+    // 同一個「配置檔」區塊裡的名稱欄（往上找到同時包含兩者的容器）
+    let box = select.parentElement, input = null;
+    for (let i = 0; box && i < 6 && !input; i++, box = box.parentElement) input = box.querySelector('input[aria-label="配置名稱"]');
+    if (!input || input.disabled || input.value === name) return;
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set;
+    setter.call(input, name.slice(0, input.maxLength > 0 ? input.maxLength : name.length));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  document.addEventListener('change', (e) => {
+    const s = e.target;
+    if (!(s instanceof HTMLSelectElement) || s.getAttribute('aria-label') !== '選擇配置') return;
+    setTimeout(() => fill(s), 0);   // 等遊戲先更新自己的選擇
+  }, true);
+})();
+
+  }
+  function runMonAddAll() {
+// 怪物控制「全部加入」（電腦版 v0.27.39 移植到 Android v0.13.0）
+// 掛機設定「怪物控制」的「全部清除」旁加一顆「全部加入」：把「加入怪物」選單裡「這張地圖」的怪物一隻一隻加進表格
+// （和手動在選單選一隻相同，動作是遊戲預設的「主動打」；已在表格裡的不會重複）。加完一樣要按遊戲的「套用設定」才生效。
+// 不讀寫 Cookie／儲存空間、不連網。
+(() => {
+  const FLAG = '__PQ_MON_ADD_ALL__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  const SEL = 'select[aria-label="怪物控制：加入怪物"]';
+  const MARK = 'data-pq-mon-add-all';
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let busy = false;
+
+  const mapOptions = (s) => {
+    const g = [...s.querySelectorAll('optgroup')].find((x) => x.getAttribute('label') === '這張地圖');
+    return g ? [...g.querySelectorAll('option')].filter((o) => o.value) : [];
+  };
+
+  async function addAll(btn) {
+    if (busy) return;
+    const s0 = document.querySelector(SEL);
+    const n = s0 ? mapOptions(s0).length : 0;
+    if (!n) { btn.textContent = '全部加入（這張地圖已全部加入）'; setTimeout(() => { btn.textContent = '全部加入'; }, 3000); return; }
+    busy = true;
+    btn.disabled = true;
+    let added = 0;
+    try {
+      for (let i = 0; i < n + 5; i++) {
+        const s = document.querySelector(SEL);
+        if (!s || s.disabled) break;
+        const opt = mapOptions(s)[0];
+        if (!opt) break;
+        const v = opt.value;
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(s, v);
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        // 等遊戲重新畫好（加入的怪物會從選單消失）再加下一隻
+        for (let t = 0; t < 40; t++) {
+          await sleep(50);
+          const s2 = document.querySelector(SEL);
+          if (!s2 || !mapOptions(s2).some((o) => o.value === v)) break;
+        }
+        added++;
+        btn.textContent = `加入中… ${added}/${n}`;
+      }
+      btn.textContent = `已加入 ${added} 隻（記得按「套用設定」）`;
+    } finally {
+      busy = false;
+      btn.disabled = false;
+      setTimeout(() => { if (!busy) btn.textContent = '全部加入'; }, 5000);
+    }
+  }
+
+  function ensure() {
+    const s = document.querySelector(SEL);
+    if (!s) return;
+    const host = s.previousElementSibling;   // 遊戲的「全部清除」所在的 div（表格是空的時候沒有按鈕）
+    if (!host || host.querySelector(`[${MARK}]`)) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'xp-btn small';
+    b.setAttribute(MARK, '1');
+    b.style.marginLeft = '6px';
+    b.textContent = '全部加入';
+    b.title = '把「這張地圖」的怪物全部加進怪物控制（動作「主動打」；已經在表格裡的不重複）。加完要按「套用設定」才生效。';
+    b.addEventListener('click', () => addAll(b));
+    host.append(b);
+  }
+
+  new MutationObserver(() => { if (!busy) ensure(); }).observe(document.documentElement, { childList: true, subtree: true });
+  ensure();
+})();
+
+  }
+  if (store.get('profileName', true)) { try { runProfileName(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  if (store.get('monAddAll', true)) { try { runMonAddAll(); } catch (e) { /* 出錯不影響本腳本 */ } }
   const slotKeys = (g) => Array.from({ length: PER_GROUP }, (_, i) => g + (i + 1));
   const binding = (slot) => cfg.bindings[slot] || null;
 
@@ -9182,6 +9293,275 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const validMapId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_.-]+$/.test(id);
   let busy = '';   // 正在讀取遊戲畫面的功能（同時只做一件）
+
+  // ───────── v0.7.0 💰 存錢、📊 統計歸零（和電腦版、Android 共用 bank_ops.js） ─────────
+  const BANK = (
+// MiniGameBrowser v0.27.37 💰 自動存錢、📊 全部統計歸零（私人版與分享版共用）；v0.27.47 加上自動領錢（「取出」）
+// 依據：遊戲網站前端程式碼（index-AyALrs58.js，2026-12-22 讀取），不是猜測：
+//   倉庫頁「Zeny（帳號共用…）」區塊：「倉庫：N Zeny ／ 身上：N Zeny」、input[aria-label="Zeny 金額"]、按鈕「存入」「取出」；
+//   在有卡普拉的城鎮才有「每次存入或取出收倉庫費 N Zeny；取出時從領到的錢裡扣。」，不在城鎮或死亡時按鈕停用。
+//   「統計（自歸零起）」與「本次與累計」區塊的「歸零」按鈕：只把這台電腦記的起算點重設為現在（遊戲自己的功能，沒有確認視窗）。
+//   地圖種類（town／field／dungeon）讀網站已載入的遊戲資料檔（同自動地圖輪替）。
+// 每次呼叫只做一步，由程式讀回結果核對。不讀 Cookie／Storage、不發網路請求、不常駐。
+((op, a) => {
+  'use strict';
+  a = a || {};
+  const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
+  if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return fail('只能在 https://playpq.com/ 使用');
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const num = (s) => { const n = Number(String(s).replace(/,/g, '')); return Number.isSafeInteger(n) ? n : null; };
+  const textOnly = (b) => norm([...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(''));
+
+  const classicMenu = [...document.querySelectorAll('nav.xp-menubar[aria-label="主選單"]')].filter(visible);
+  const dock = [...document.querySelectorAll('nav.ui2-dock[aria-label="主選單"]')].filter(visible);
+  if (classicMenu.length + dock.length !== 1) return fail(classicMenu.length + dock.length === 0 ? '讀不到遊戲的主選單（請確認已進入遊戲角色）' : '畫面上同時有兩種主選單');
+  const layout = classicMenu.length === 1 ? 'classic' : 'float';
+  const menuItems = layout === 'classic' ? [...classicMenu[0].querySelectorAll('button.xp-menu-item')] : [];
+  const currentPage = () => { const b = menuItems.find((x) => x.getAttribute('aria-pressed') === 'true'); return b ? textOnly(b) : null; };
+
+  function live() {
+    for (const s of document.querySelectorAll('span')) {
+      const t = norm(s.textContent);
+      if (t.includes('已暫停即時畫面')) return 'idle';
+      if (t.includes('這隻角色在別的視窗或裝置開啟了')) return 'superseded';
+    }
+    return 'live';
+  }
+  function bodyZeny() {
+    const vals = new Set();
+    for (const z of document.querySelectorAll('span')) {
+      const m = /^(?:Zeny : (\d{1,3}(?:,\d{3})*)|(\d{1,3}(?:,\d{3})*) z)$/.exec(norm(z.textContent));
+      if (m && visible(z)) vals.add(num(m[1] || m[2]));
+    }
+    return vals.size === 1 ? [...vals][0] : null;
+  }
+  function mapName() {
+    const names = new Set();
+    const boxes = [];
+    for (const l of document.querySelectorAll('fieldset > legend')) if (/(^|[\s▼▶])地點與戰況$/.test(norm(l.textContent)) && visible(l)) boxes.push(l.parentElement);
+    for (const c of document.querySelectorAll('.xp-window > .xp-title > .caption')) if (norm(c.textContent) === '地點與目標' && visible(c)) boxes.push(c.parentElement.parentElement);
+    for (const b of boxes) {
+      const label = [...b.querySelectorAll('span')].find((x) => norm(x.textContent) === '地圖' && x.nextElementSibling && x.nextElementSibling.tagName === 'B');
+      if (label && visible(label)) names.add(norm(label.nextElementSibling.textContent));
+    }
+    return names.size === 1 ? [...names][0] : null;
+  }
+  // 城鎮名單（遊戲資料 maps[].type === 'town'）：第一次讀取是非同步，回 loading 由程式稍後再問
+  function towns() {
+    const KEY = '__PQ_BANK_TOWNS__';
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((u) => /^https:\/\/playpq\.com\/assets\/pack-[\w-]+\.js$/.test(u));
+    if (!url) return { state: 'error', error: '讀不到遊戲資料檔' };
+    let s = window[KEY];
+    if (!s || s.url !== url) {
+      s = { url, state: 'loading', names: null, error: null };
+      window[KEY] = s;
+      import(url).then((mod) => {
+        const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.maps) && Array.isArray(v.monsters));
+        if (!p) { s.state = 'error'; s.error = '遊戲資料檔格式不同'; return; }
+        s.names = p.maps.filter((m) => m && m.type === 'town' && typeof m.name === 'string').map((m) => m.name);
+        s.state = 'ready';
+      }, () => { s.state = 'error'; s.error = '無法讀取遊戲資料檔'; });
+    }
+    return s;
+  }
+
+  if (op === 'info') {
+    const t = towns();
+    if (t.state === 'loading') return { ok: true, state: 'loading' };
+    if (t.state !== 'ready') return fail(t.error || '無法讀取城鎮名單');
+    const map = mapName();
+    return { ok: true, state: 'ready', layout, page: currentPage(), live: live(), zeny: bodyZeny(), map, town: map == null ? null : t.names.includes(map) };
+  }
+
+  // ── 統計歸零：只按「統計（自歸零起）」或「本次與累計」區塊裡的「歸零」 ──
+  if (op === 'stats') {
+    const titleOf = (el) => {
+      for (let p = el, i = 0; p && i < 12; p = p.parentElement, i++) {
+        const lg = p.tagName === 'FIELDSET' ? [...p.children].find((c) => c.tagName === 'LEGEND') : null;
+        if (lg) return norm(lg.textContent).replace(/^[▼▶]\s*/, '');
+        const cap = p.classList && p.classList.contains('xp-window') ? p.querySelector(':scope > .xp-title .caption') : null;
+        if (cap) return norm(cap.textContent);
+      }
+      return '';
+    };
+    const btns = [...document.querySelectorAll('button')].filter((b) => visible(b) && norm(b.textContent) === '歸零' && !b.disabled)
+      .filter((b) => { const t = titleOf(b); return t.startsWith('統計（自歸零起）') || t === '本次與累計'; });
+    if (btns.length === 0) return fail('畫面上找不到「統計（自歸零起）」的「歸零」按鈕（請展開主控台的統計區塊）');
+    btns[0].click();   // 兩個按鈕是同一個功能，按一次就好
+    return { ok: true, clicked: true };
+  }
+
+  // ── 倉庫頁 ──
+  function zenyBox() {
+    const ins = [...document.querySelectorAll('input[aria-label="Zeny 金額"]')].filter(visible);
+    if (ins.length !== 1) return null;
+    let box = ins[0].parentElement;
+    while (box && !(norm(box.textContent).includes('倉庫：') && norm(box.textContent).includes('身上：'))) box = box.parentElement;
+    return box ? { box, input: ins[0] } : null;
+  }
+  function storageOpen() {
+    if (layout === 'classic') return currentPage() === '倉庫';
+    const w = floatWin('背包');
+    const tab = w && floatTabs(w).find((t) => norm(t.textContent) === '倉庫');
+    return !!tab && tab.getAttribute('aria-selected') === 'true';
+  }
+  function floatWin(name) {
+    const w = [...document.querySelectorAll('section.xp-window.ui2-float')].filter((x) => visible(x) && x.getAttribute('aria-label') === name);
+    return w.length === 1 ? w[0] : null;
+  }
+  const floatTabs = (w) => [...w.querySelectorAll('[role="tablist"].ui2-tabs [role="tab"]')].filter((t) => t.closest('section.ui2-float') === w);
+  const hub = (label) => { const h = dock.length ? [...dock[0].querySelectorAll('button.ui2-hub')].filter((b) => textOnly(b) === label) : []; return h.length === 1 ? h[0] : null; };
+
+  if (op === 'open') {
+    if (layout === 'classic') {
+      const b = menuItems.filter((x) => textOnly(x) === '倉庫');
+      if (b.length !== 1) return fail('找不到主選單的「倉庫」');
+      if (b[0].getAttribute('aria-pressed') === 'true') return { ok: true, step: 'done' };
+      const prev = currentPage();
+      b[0].click();
+      return { ok: true, step: 'page', prevPage: prev };
+    }
+    const w = floatWin('背包');
+    if (!w) {
+      const h = hub('背包');
+      if (!h) return fail('找不到下方的「背包」按鈕');
+      if (h.getAttribute('aria-pressed') === 'true') return { ok: true, step: 'wait' };
+      h.click();
+      return { ok: true, step: 'open', close: true };
+    }
+    const tabs = floatTabs(w), sel = tabs.find((t) => t.getAttribute('aria-selected') === 'true'), want = tabs.find((t) => norm(t.textContent) === '倉庫');
+    if (!want) return fail('「背包」視窗沒有「倉庫」分頁');
+    if (want !== sel) { want.click(); return { ok: true, step: 'tab', prevTab: sel ? norm(sel.textContent).slice(0, 20) : null }; }
+    return { ok: true, step: 'done' };
+  }
+  if (op === 'restore') {
+    if (layout === 'classic') {
+      if (typeof a.prevPage !== 'string' || !a.prevPage) return { ok: true, did: 'none' };
+      const b = menuItems.filter((x) => textOnly(x) === a.prevPage);
+      if (b.length === 1 && b[0].getAttribute('aria-pressed') !== 'true') { b[0].click(); return { ok: true, did: 'page' }; }
+      return { ok: true, did: 'none' };
+    }
+    const w = floatWin('背包');
+    if (!w) return { ok: true, did: 'none' };
+    if (a.close === true) {
+      const h = hub('背包');
+      if (h && h.getAttribute('aria-pressed') === 'true') { h.click(); return { ok: true, did: 'close' }; }
+      return { ok: true, did: 'none' };
+    }
+    if (typeof a.prevTab === 'string' && a.prevTab) {
+      const t = floatTabs(w).find((x) => norm(x.textContent) === a.prevTab);
+      if (t && t.getAttribute('aria-selected') !== 'true') { t.click(); return { ok: true, did: 'tab' }; }
+    }
+    return { ok: true, did: 'none' };
+  }
+
+  if (op === 'read' || op === 'set' || op === 'deposit' || op === 'withdraw') {
+    if (!storageOpen()) return fail(layout === 'classic' ? '不在倉庫頁' : '「背包 → 倉庫」分頁沒有打開');
+    const z = zenyBox();
+    if (!z) return { ok: true, state: 'loading' };
+    const t = norm(z.box.textContent);
+    const store = /倉庫：\s*([\d,]+)\s*Zeny/.exec(t), body = /身上：\s*([\d,]+)\s*Zeny/.exec(t), fee = /每次存入或取出收倉庫費\s*([\d,]+)\s*Zeny/.exec(t);
+    const dep = [...z.box.querySelectorAll('button')].filter((b) => norm(b.textContent) === '存入');
+    const wd = [...z.box.querySelectorAll('button')].filter((b) => norm(b.textContent) === '取出');
+    if (!body || dep.length !== 1 || wd.length !== 1) return fail('倉庫的 Zeny 區塊和預期不同');
+    const info = { ok: true, state: 'ready', store: store ? num(store[1]) : null, body: num(body[1]), fee: fee ? num(fee[1]) : null, value: z.input.value, canUse: !!fee && !z.input.disabled };
+    if (op === 'read') return info;
+    const amount = Number(a.amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return fail('存入金額不正確');
+    if (!info.canUse) return fail('這裡不能使用倉庫（不在有卡普拉的城鎮，或角色死亡）');
+    if (op === 'set') {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(z.input), 'value').set;
+      setter.call(z.input, String(amount));
+      z.input.dispatchEvent(new Event('input', { bubbles: true }));
+      return Object.assign(info, { value: z.input.value });
+    }
+    if (op === 'withdraw') {
+      // v0.27.47 自動領錢：倉庫裡要有這麼多；倉庫費從領到的錢裡扣（遊戲規則）
+      if (num(z.input.value) !== amount) return fail('金額欄位和要領的金額不同，沒有按「取出」');
+      if (info.store == null || amount > info.store) return fail('倉庫的 Zeny 不夠');
+      if (wd[0].disabled) return fail('「取出」目前不能按');
+      wd[0].click();
+      return Object.assign(info, { clicked: true });
+    }
+    if (num(z.input.value) !== amount) return fail('金額欄位和要存的金額不同，沒有按「存入」');
+    if (amount + (info.fee || 0) > info.body) return fail('身上的 Zeny 不夠');
+    if (dep[0].disabled) return fail('「存入」目前不能按');
+    dep[0].click();
+    return Object.assign(info, { clicked: true });
+  }
+  return fail('未知的操作');
+})
+);
+  async function bankDeposit(keep, below) {
+    below = below || 0;
+    if (busy) return `正在${busy}，請稍候`;
+    busy = '存錢';
+    let prevPage = null, prevTab = null, close = false;
+    try {
+      let info = null;
+      for (let i = 0; i < 20; i++) { info = BANK('info'); if (!info.ok || info.state !== 'loading') break; await sleep(500); }
+      if (!info.ok) return info.error || '讀不到遊戲畫面';
+      if (info.state !== 'ready') return '讀不到城鎮名單（逾時）';
+      if (info.live !== 'live') return '遊戲畫面暫停中，沒有存';
+      if (info.zeny == null) return '讀不到身上的 Zeny';
+      const withdraw = below > 0 && info.zeny < below && info.zeny < keep;
+      if (info.zeny <= keep && !withdraw) return below > 0 ? `身上 ${info.zeny.toLocaleString()}，在 ${below.toLocaleString()}～${keep.toLocaleString()} 之間，不用存也不用領` : `身上 ${info.zeny.toLocaleString()}，沒有超過保留的 ${keep.toLocaleString()}`;
+      if (info.town !== true) return `在【${info.map || '?'}】，不是城鎮，沒有存`;
+      for (let step = 0; ; step++) {
+        const o = BANK('open');
+        if (!o.ok) return '打不開倉庫：' + o.error;
+        prevPage = prevPage || o.prevPage || null; prevTab = prevTab || o.prevTab || null; if (o.close) close = true;
+        if (o.step === 'done') break;
+        if (step >= 20) return '打不開倉庫：畫面一直沒有變化';
+        await sleep(400);
+      }
+      let rd = null;
+      for (let i = 0; i < 25; i++) { rd = BANK('read'); if (!rd.ok || rd.state === 'ready') break; await sleep(400); }
+      if (!rd.ok) return rd.error;
+      if (rd.state !== 'ready') return '倉庫頁沒有出現 Zeny 區塊';
+      if (!rd.canUse) return `【${info.map}】這裡不能用倉庫（沒有卡普拉）`;
+      const fee = rd.fee || 0;
+      if (withdraw) {
+        const take = Math.min(Math.max(0, rd.store || 0), Math.max(0, keep - rd.body + fee));
+        if (take <= fee) return (rd.store || 0) <= fee ? '倉庫裡沒有錢可以領' : '不用領';
+        const sw = BANK('set', { amount: take });
+        if (!sw.ok) return sw.error;
+        await sleep(400);
+        const wd = BANK('withdraw', { amount: take });
+        if (!wd.ok) return wd.error;
+        for (let i = 0; i < 20; i++) {
+          await sleep(400);
+          const after = BANK('read');
+          if (after.ok && after.body != null && after.body > rd.body) return `已從倉庫領 ${take.toLocaleString()}（倉庫費 ${fee}），身上 ${after.body.toLocaleString()}`;
+        }
+        return '已按「取出」，但沒有確認到身上的 Zeny 變多，請打開倉庫查看';
+      }
+      const amount = Math.max(0, rd.body - Math.max(0, keep) - fee);
+      if (amount <= 0) return '扣掉保留與倉庫費後不用存';
+      const set = BANK('set', { amount });
+      if (!set.ok) return set.error;
+      await sleep(400);
+      const dep = BANK('deposit', { amount });
+      if (!dep.ok) return dep.error;
+      for (let i = 0; i < 20; i++) {
+        await sleep(400);
+        const after = BANK('read');
+        if (after.ok && after.body != null && after.body < rd.body) return `已存入 ${amount.toLocaleString()}（倉庫費 ${fee}），身上剩 ${after.body.toLocaleString()}`;
+      }
+      return '已按「存入」，但沒有確認到身上的 Zeny 變少，請打開倉庫查看';
+    } catch (e) {
+      return '發生錯誤：' + (e && e.message || e);
+    } finally {
+      for (let i = 0; i < 4; i++) {
+        const r = BANK('restore', { prevPage, prevTab, close });
+        if (!r.ok || !r.did || r.did === 'none') break;
+        if (r.did === 'close') close = false; else { prevPage = null; prevTab = null; }
+        await sleep(400);
+      }
+      busy = '';
+    }
+  }
 
   // ───────── 🗺 地圖掉落（遊戲本身已載入的資料；機率是 1 倍基準率） ─────────
 
@@ -13809,10 +14189,26 @@
           btn('▶ 開始掛機', () => { const e = idleToggle(true); log(e || '已按「開始掛機」'); }, { disabled: st.screen !== 'game' }),
           btn('■ 停止掛機', () => { const e = idleToggle(false); log(e || '已按「停止掛機」'); }, { disabled: st.screen !== 'game' })));
 
+        body.append(el('div', { class: 'sec', textContent: '💰 存取錢・📊 統計（這隻角色）' }));
+        body.append(el('div', { class: 'row' },
+          el('span', { textContent: '身上保留 ' }),
+          el('input', { type: 'number', min: '0', value: String(store.get('bankKeep', 500000)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) store.set('bankKeep', v); } } }),
+          el('span', { textContent: ' Zeny' })));
+        body.append(el('div', { class: 'row' },
+          el('span', { textContent: '低於 ' }),
+          el('input', { type: 'number', min: '0', value: String(store.get('bankBelow', 0)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) store.set('bankBelow', v); } } }),
+          el('span', { textContent: ' 就從倉庫領錢（0＝不領）' })));
+        body.append(el('div', { class: 'row' },
+          btn('💰 存取錢', async () => { log('💰 ' + await bankDeposit(Number(store.get('bankKeep', 500000)) || 0, Number(store.get('bankBelow', 0)) || 0)); }, { disabled: st.screen !== 'game' || !!busy }),
+          btn('📊 統計歸零', () => { if (!window.confirm('要把這隻角色的「統計（自歸零起）」歸零嗎？')) return; const r = BANK('stats'); log(r.ok ? '📊 統計已歸零' : '📊 沒有歸零：' + r.error); }, { disabled: st.screen !== 'game' })));
+        body.append(el('div', { class: 'note', textContent: '在有卡普拉的城鎮時：身上超過「身上保留」的 Zeny（扣掉倉庫費）存進倉庫；身上低於設定的金額時從倉庫領錢補到「身上保留」。存取完切回原本的畫面。不在城鎮不會動。' }));
+
         body.append(el('div', { class: 'sec', textContent: '⭐ 推薦腳本' }));
         body.append(check('めいこ「P文字冒險Q 互動優化」（快選好友、廣播過濾、HP／SP／負重 HUD、掛機快捷列…）', store.get('meiko', true), (v) => { store.set('meiko', v); st.message = '推薦腳本的開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(el('div', { class: 'sec', textContent: '🔎 技能條件選單' }));
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('怪物控制「全部清除」旁加「全部加入」（這張地圖的怪物）', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(el('div', { class: 'note', textContent: '作者：めいこ（MIT 授權，原樣內建、未修改）。改變開關後請按「🔄 重新整理」。' }));
 
         body.append(el('div', { class: 'sec', textContent: '頁面' }));
