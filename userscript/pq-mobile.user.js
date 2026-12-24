@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.9.0
+// @version      0.9.1
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.9.0';
+  const VERSION = '0.9.1';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -8485,32 +8485,48 @@
   }
 
   // ───────── 1、2 背包長按選單／複選 ─────────
-  const ITEM_IMG = 'img[src*="/client/item/"]';
   function isInvTable(table) {
     if (!table || !table.tHead) return false;
     const th = [...table.tHead.querySelectorAll('th')].map((x) => x.textContent.trim());
     return th.includes('回城賣') && th.includes('存倉') && th.includes('數量');
   }
-  // 背包：傳統介面的表格（表頭有回城賣／存倉／數量），新版介面的「道具」清單或格子
+  // 背包（遊戲自己的結構，不靠圖示：傳統顯示、未鑑定、沒有圖片時都沒有圖示）
+  //  ・新版介面「清單」：[role=listbox][aria-label=道具] > [role=option]
+  //  ・新版介面「格子」：[role=group][aria-label=道具] > button
+  //  ・傳統介面：表頭有回城賣／存倉／數量的表格的一列
+  const ROW_SEL = '[role="listbox"][aria-label="道具"] > [role="option"], [role="group"][aria-label="道具"] > button, table tbody tr';
   function itemRow(t) {
     if (!(t instanceof Element) || t.closest('input,select,textarea,[' + MARK + ']')) return null;
-    const row = t.closest('tbody tr, [role="option"], [role="gridcell"], li');
-    if (!row || row.querySelectorAll(ITEM_IMG).length !== 1) return null;
-    const table = row.closest('table');
-    if (table ? !isInvTable(table) : !row.closest('[role="listbox"][aria-label="道具"],[role="group"][aria-label="道具"],[role="grid"][aria-label="道具"]')) return null;
+    const row = t.closest(ROW_SEL);
+    if (!row) return null;
+    if (row.tagName === 'TR' && !isInvTable(row.closest('table'))) return null;
+    if (!rowItem(row).label) return null;
     return row;
   }
   function rowItem(row) {
-    const img = row.querySelector(ITEM_IMG);
-    const m = img ? /\/client\/item\/(\d{1,7})\.png/.exec(img.getAttribute('src') || '') : null;
-    const b = [...row.querySelectorAll('button')].find((x) => norm(x.textContent));
-    const label = b ? norm(b.textContent) : norm(img && img.getAttribute('alt')) || norm(row.getAttribute('aria-label')) || norm(row.textContent).slice(0, 40);
+    const img = row.querySelector('img[src*="/item/"]');
+    const m = img ? /\/item\/(\d{1,7})\.(?:png|webp|gif|bmp)/i.exec(img.getAttribute('src') || '') : null;
+    let label = '';
+    if (row.matches('[role="option"]')) {
+      // 清單：名稱在可伸縮的那一欄，去掉 [E]、「賣」「存」小標記
+      const n = row.querySelector('.flex-1') || row;
+      const c = n.cloneNode(true);
+      for (const x of c.querySelectorAll('b, span[title]')) x.remove();
+      label = norm(c.textContent);
+    } else if (row.tagName === 'BUTTON') {
+      const sr = row.querySelector('.sr-only');
+      label = norm(sr && sr.textContent) || norm((row.querySelector('[title]') || row).getAttribute('title')).replace(/\s*×\d+$/, '');
+    } else {
+      const b = [...row.querySelectorAll('button')].find((x) => norm(x.textContent));
+      label = b ? norm(b.textContent) : '';
+    }
+    label = label.slice(0, 60);
     const display = label.replace(/^\+\d+\s*/, '');
     return { itemId: m ? Number(m[1]) : null, itemName: display.replace(/\s*\[\d+\]\s*$/, ''), display, label };
   }
   // 遊戲畫面不讓設定回城處理的：裝備中、受保護（上鎖、收藏…）
   function blocked(row) {
-    if (row.querySelector('span[title="裝備中"]')) return '裝備中';
+    if (row.querySelector('[title="裝備中"]')) return '裝備中';
     const g = [...row.querySelectorAll('span[aria-label][title]')].find((s) => (s.getAttribute('title') || '').includes('不能'));
     return g ? '受保護：' + g.getAttribute('aria-label') : null;
   }
@@ -8569,7 +8585,7 @@
     const why = blocked(row);
     if (why) m.note(why + '：回城處理不能設定');
     m.section('本角（目前角色）');
-    if (row.querySelector('span[title="裝備中"]')) m.add(button('📤 卸下裝備', () => { m.close(); unequip(row); }));
+    if (row.querySelector('[title="裝備中"]')) m.add(button('📤 卸下裝備', () => { m.close(); unequip(row); }));
     m.add(button('💰 設為「回城賣」', () => { m.close(); selfAct(row, 'sell'); }, { disabled: !!why }));
     m.add(button('📦 設為「存倉」', () => { m.close(); selfAct(row, 'store'); }, { disabled: !!why }));
     m.add(button('⭕ 設為「回城不處理」', () => { m.close(); selfAct(row, 'none'); }, { disabled: !!why }));
@@ -8588,7 +8604,7 @@
   // 複選：點物品加選／取消；下方列一起設定（只動目前角色）
   const PICK = 'data-pq-plus-pick';
   let picking = false, pickBar = null, pickInfo = null, pickBusy = false;
-  const picked = () => [...document.querySelectorAll('[' + PICK + ']')].filter((r) => itemRow(r.querySelector(ITEM_IMG) || r));
+  const picked = () => [...document.querySelectorAll('[' + PICK + ']')].filter((r) => r.isConnected);
   function mark(row, on) {
     if (on) { row.setAttribute(PICK, '1'); row.style.outline = '2px solid #f59e0b'; row.style.outlineOffset = '-2px'; row.style.background = 'rgba(245,158,11,0.18)'; }
     else { row.removeAttribute(PICK); row.style.outline = ''; row.style.background = ''; }
@@ -8691,7 +8707,11 @@
   }, true);
   (() => {
     const st = el('style');
-    st.textContent = 'tr:has(> td img[src*="/client/item/"]),[role="option"]:has(img[src*="/client/item/"]),[role="gridcell"]:has(img[src*="/client/item/"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}img[src*="/client/item/"]{-webkit-touch-callout:none}';
+    // 背包物品長按不要選取文字、不要跳出系統選單（設定關閉時就不加）
+    st.id = 'pq-plus-touch';
+    st.textContent = '[role="listbox"][aria-label="道具"]>[role="option"],[role="group"][aria-label="道具"]>button,[role="listbox"][aria-label="道具"] *,[role="group"][aria-label="道具"] *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}';
+    st.disabled = !P.cfg.itemMenu;
+    P.touchStyle = st;
     (document.head || document.documentElement).appendChild(st);
   })();
 
@@ -8910,7 +8930,7 @@
   P.drain = () => { const out = P.logs.slice(); P.logs.length = 0; return out; };
 
   // 畫面變化時補上按鈕／區塊（停 0.3 秒才檢查一次）
-  function scan() { scanProfile(); scanMapItems(); if (picking) showPickBar(); }
+  function scan() { scanProfile(); scanMapItems(); if (P.touchStyle) P.touchStyle.disabled = !P.cfg.itemMenu; if (picking) showPickBar(); }
   P.onCfg = scan;
   let pending = 0;
   new MutationObserver(() => { if (pending) return; pending = setTimeout(() => { pending = 0; scan(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true });
