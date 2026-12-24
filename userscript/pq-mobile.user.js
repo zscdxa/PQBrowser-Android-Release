@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.8.0
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢、統計歸零、地圖掉落、自動寄信、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.9.0
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -15,7 +15,9 @@
 
 /*
  * 安全規則（和電腦版、Android 版相同）
- *  - 只在 https://playpq.com 的最上層頁面執行；不發任何網路請求、不讀 Cookie、不碰登入表單與帳號密碼
+ *  - 只在 https://playpq.com 的最上層頁面執行；不讀 Cookie、不碰登入表單與帳號密碼
+ *  - v0.9.0 起用遊戲 API（同源、只允許固定的讀取路徑與指令、同一頁兩次請求至少隔 0.7 秒；和電腦版、Android 同一份 game_api.js）：
+ *    存取錢、開始／停止掛機、道具設定、配置檔、隨地圖自動設定。不連其他網站
  *  - 只按遊戲自己的按鈕；每個自動動作都有狀態鎖與冷卻時間
  *  - 設定只存在這個網站的 localStorage（鍵名 pqm.*）
  *  - 角色 ID 只從瀏覽器的「資源載入紀錄」讀取網站自己送出的進入請求網址（/api/characters/{id}?deferCatchup=1），不攔截、不修改任何請求
@@ -27,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.6.0';
+  const VERSION = '0.9.0';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -7188,7 +7190,7 @@
 
   }
   function runMonAddAll() {
-// 怪物控制「全部加入」（電腦版 v0.27.39 移植到 Android v0.13.0）
+// 怪物控制「全部加入」（電腦版 v0.27.39～v0.27.60 移植到 Android v0.15.0／iOS 腳本 v0.9.0）＋ v0.27.52 本圖攻擊方式／全部怪物動作／批次逃生（v0.27.54 本圖只改這張地圖的怪；v0.27.60 加本圖逃生方式）
 // 掛機設定「怪物控制」的「全部清除」旁加一顆「全部加入」：把「加入怪物」選單裡「這張地圖」的怪物一隻一隻加進表格
 // （和手動在選單選一隻相同，動作是遊戲預設的「主動打」；已在表格裡的不會重複）。加完一樣要按遊戲的「套用設定」才生效。
 // 不讀寫 Cookie／儲存空間、不連網。
@@ -7243,10 +7245,158 @@
     }
   }
 
+  // ---- v0.27.52：本圖攻擊方式／全部怪物動作／批次逃生（使用者要求，照參考圖） ----
+  // 只改表格裡每一列的「動作」「逃生」下拉選單（和手動一列一列選相同）；改完一樣要按遊戲的「套用設定」才生效。
+  const BATCH = 'data-pq-mon-batch';
+  const ACTIONS = [['attack', '主動打'], ['priority', '優先打'], ['defend', '被打才還手'], ['lure', '引怪']];
+  const ESCAPES = [['', '不逃'], ['sight', '看到就逃'], ['attacked', '被打才逃'], ['afterTarget', '被打時先打完目標再逃']];
+  const mcTable = () => {
+    const s = document.querySelector(SEL);
+    const box = s && s.parentElement;
+    return box ? box.querySelector('table.mc-table') : null;
+  };
+  // v0.27.54 本圖＝遊戲表格自己帶的「這張地圖的怪物」清單（和綠色「本圖」標示同一份資料）
+  const fiberOf = (el) => {
+    for (const k of Object.keys(el)) if (k.startsWith('__reactFiber$')) return el[k];
+    return null;
+  };
+  const mapIds = (table) => {
+    let f = fiberOf(table);
+    for (let i = 0; f && i < 40; i++, f = f.return) {
+      const p = f.memoizedProps;
+      if (p && Array.isArray(p.mapMonsters)) return new Set(p.mapMonsters.map(Number));
+    }
+    return null;
+  };
+  const isHere = (tr, ids) => {
+    if (ids) { const f = fiberOf(tr); const id = f && f.key != null ? Number(f.key) : NaN; return Number.isFinite(id) && ids.has(id); }
+    return !!tr.querySelector('td.mc-name[data-mgb-here]');
+  };
+  // onlyHere＝只要本圖的怪；讀不到本圖清單時回傳 null
+  const rowSelects = (kind, onlyHere) => {
+    const t = mcTable();
+    if (!t) return [];
+    const ids = onlyHere ? mapIds(t) : null;
+    if (onlyHere && !ids && !t.querySelector('td.mc-name[data-mgb-here]')) return null;
+    return [...t.querySelectorAll('tbody select')].filter((x) =>
+      (x.getAttribute('aria-label') || '').endsWith(' ' + kind) && (!onlyHere || isHere(x.closest('tr'), ids)));
+  };
+  const setSelect = (sel, v) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(sel, v);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  let say = () => {};
+
+  // kind＝'動作' 或 '逃生'；不能選的（例如不會移動的怪不能引怪）跳過
+  async function setAll(kind, v, label, onlyHere) {
+    if (busy) return;
+    busy = true;
+    let changed = 0, skipped = 0, total = 0;
+    const scope = onlyHere ? '本圖' : '';
+    try {
+      const first = rowSelects(kind, onlyHere);
+      if (first === null) { say('讀不到這張地圖的怪物清單，沒有改（其他怪物都不動）'); return; }
+      const n = first.length;
+      if (!n) { say(onlyHere ? '表格裡沒有這張地圖的怪物' : '表格裡還沒有怪物（先按「全部加入」或「套用到本圖草稿」）'); return; }
+      for (let i = 0; i < n; i++) {
+        const sel = (rowSelects(kind, onlyHere) || [])[i];
+        if (!sel) break;
+        total++;
+        if (sel.value === v) continue;
+        const opt = [...sel.options].find((o) => o.value === v);
+        if (!opt || opt.disabled) { skipped++; continue; }
+        setSelect(sel, v);
+        changed++;
+        await sleep(30);
+      }
+      say(`${scope}${kind}「${label}」：改了 ${changed} 隻` + (skipped ? `，${skipped} 隻不能設（不會移動的怪不能引怪）` : '') +
+        (changed ? '　記得按「套用設定」' : `（${total} 隻本來就是）`));
+    } finally {
+      busy = false;
+    }
+  }
+
+  // kind＝'動作' 或 '逃生'（v0.27.60 加本圖逃生方式）
+  async function applyMap(v, label, btn, kind) {
+    if (busy) return;
+    const s0 = document.querySelector(SEL);
+    if (s0 && mapOptions(s0).length) await addAll(btn || document.querySelector(`[${MARK}]`) || document.createElement('button'));
+    await setAll(kind || '動作', v, label, true);   // 只改這張地圖的怪（綠色「本圖」那幾列），其他列不動
+  }
+
+  function makeBtn(text, title, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'xp-btn small';
+    b.textContent = text;
+    if (title) b.title = title;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  // 放在「＋ 加入怪物」選單下面（不放在「全部清除」旁，免得找「全部清除」那一列時找錯）
+  function ensureBatch(s) {
+    if (!s.parentElement || s.parentElement.querySelector(`[${BATCH}]`)) return;
+    const panel = document.createElement('div');
+    panel.setAttribute(BATCH, '1');
+    panel.className = 'mt-2 grid gap-1 text-[12px]';
+    const line = (label) => {
+      const d = document.createElement('div');
+      d.className = 'flex flex-wrap items-center gap-1';
+      const t = document.createElement('span');
+      t.textContent = label;
+      t.style.minWidth = '7em';
+      d.append(t);
+      panel.append(d);
+      return d;
+    };
+    const l1 = line('本圖攻擊方式');
+    const pick = document.createElement('select');
+    pick.className = 'xp-input';
+    pick.setAttribute('aria-label', '本圖攻擊方式');
+    for (const [v, text] of ACTIONS) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = v === 'defend' ? '不主動打（被打才還手）' : text;
+      pick.append(o);
+    }
+    pick.value = 'defend';
+    const apply = makeBtn('套用到本圖草稿', '把這張地圖還沒加入的怪物加進表格，再只把這張地圖的怪物（綠色「本圖」）的動作改成左邊選的；其他怪物不動。改完要按「套用設定」才生效。',
+      () => applyMap(pick.value, [...pick.options].find((o) => o.value === pick.value).textContent, null));
+    l1.append(pick, apply);
+    // v0.27.60 本圖逃生方式：和本圖攻擊方式相同，只改這張地圖的怪
+    const l1b = line('本圖逃生方式');
+    const pickEsc = document.createElement('select');
+    pickEsc.className = 'xp-input';
+    pickEsc.setAttribute('aria-label', '本圖逃生方式');
+    for (const [v, text] of ESCAPES) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = text;
+      pickEsc.append(o);
+    }
+    const applyEsc = makeBtn('套用到本圖草稿', '把這張地圖還沒加入的怪物加進表格，再只把這張地圖的怪物（綠色「本圖」）的逃生改成左邊選的；其他怪物不動。改完要按「套用設定」才生效。',
+      () => applyMap(pickEsc.value, [...pickEsc.options].find((o) => o.value === pickEsc.value).textContent, null, '逃生'));
+    l1b.append(pickEsc, applyEsc);
+    const l2 = line('全部怪物動作');
+    for (const [v, text] of ACTIONS) l2.append(makeBtn(text, `表格裡每一隻的動作都改成「${text}」`, () => setAll('動作', v, text)));
+    const l3 = line('批次逃生');
+    for (const [v, text] of ESCAPES) l3.append(makeBtn(text, `表格裡每一隻的逃生都改成「${text}」`, () => setAll('逃生', v, text)));
+    const msg = document.createElement('div');
+    msg.className = 'text-[11px]';
+    msg.setAttribute('aria-live', 'polite');
+    panel.append(msg);
+    say = (t) => { msg.textContent = t; };
+    s.after(panel);
+  }
+
   function ensure() {
     const s = document.querySelector(SEL);
     if (!s) return;
-    const host = s.previousElementSibling;   // 遊戲的「全部清除」所在的 div（表格是空的時候沒有按鈕）
+    ensureBatch(s);
+    let host = s.previousElementSibling;   // 遊戲的「全部清除」所在的 div（表格是空的時候沒有按鈕）
+    if (host && host.hasAttribute(BATCH)) host = host.previousElementSibling;
     if (!host || host.querySelector(`[${MARK}]`)) return;
     const b = document.createElement('button');
     b.type = 'button';
@@ -7259,13 +7409,1601 @@
     host.append(b);
   }
 
-  new MutationObserver(() => { if (!busy) ensure(); }).observe(document.documentElement, { childList: true, subtree: true });
+  // v0.27.66 畫面停 0.3 秒才檢查一次（遊戲紀錄每秒變好幾次，不用每次都找）
+  let pending = 0;
+  new MutationObserver(() => { if (pending) return; pending = setTimeout(() => { pending = 0; if (!busy) ensure(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true });
   ensure();
 })();
 
   }
   if (store.get('profileName', true)) { try { runProfileName(); } catch (e) { /* 出錯不影響本腳本 */ } }
   if (store.get('monAddAll', true)) { try { runMonAddAll(); } catch (e) { /* 出錯不影響本腳本 */ } }
+
+  // ───────── v0.9.0：電腦版 v0.27.35～v0.27.82 的功能移植（和 Android v0.15.0 共用頁面腳本） ─────────
+  // 屬性目標值、▲▼ 與技能＋−長按連點、技能含前置
+  function runStatAssist() {
+// 屬性點分配小幫手（電腦版 v0.27.31／v0.27.63 移植到 Android v0.15.0／iOS 腳本 v0.9.0；手機：長按＝按住）
+// 1) 每個屬性（STR／AGI／VIT／INT／DEX／LUK）旁加「目標」數字欄與「到」按鈕：自動一下一下按遊戲的 ▲（或 ▼），點到目標為止。
+// 2) 按住遊戲的 ▲ 或 ▼ 不放會連續點。
+// 3) v0.27.63（使用者要求）：技能頁每個技能的「＋」「−」也一樣，按住不放會連續點（遊戲的技能加點本來就只是預覽，要按遊戲的確定才學）。
+// 4) v0.27.63（使用者要求）：還不能學的技能旁加「⇪ 含前置」：依遊戲資料的技能樹，先把前置技能按「＋」補到需要的等級，再點這個技能 1 級；
+//    技能點不夠、前置是任務技能、或遊戲不讓加時就不動並說明。一樣只是預覽，要按遊戲的確定才學。
+// 只動遊戲的「預覽」（▲▼ 本來就只是預覽），不會按「確定」；分配錯了按遊戲的「重設」即可。
+// 不讀寫 Cookie／儲存空間、不連網、不改遊戲的按鈕。
+(() => {
+  const FLAG = '__PQ_STAT_ASSIST__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  const STATS = ['STR', 'AGI', 'VIT', 'INT', 'DEX', 'LUK'];
+  const LABEL_RE = /^(STR|AGI|VIT|INT|DEX|LUK) ([+−])1$/;
+  // 技能頁：按鈕的無障礙名稱是「技能名稱 +1」「技能名稱 −1」，字是全形「＋」或「−」
+  const SKILL_RE = /^\S.{0,40} [+−]1$/;
+  const isSkillBtn = (b, label) => SKILL_RE.test(label) && ['＋', '−'].includes((b.textContent || '').trim()) && /\bh-7\b/.test(b.className || '');
+  const holdable = (b, label) => !!label && (LABEL_RE.test(label) || isSkillBtn(b, label));
+  const DONE = 'data-pq-stat-assist';
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let busy = false;
+
+  // 用屬性比對找按鈕（不把「+」放進選擇器字串）
+  const byLabel = (label) => [...document.querySelectorAll('button[aria-label]')].find((b) => b.getAttribute('aria-label') === label) || null;
+  const btnOf = (stat, sign) => byLabel(`${stat} ${sign}1`);
+  const press = (b) => b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  // 目前值（含預覽）：屬性列第二格的第一個數字
+  function valueOf(stat) {
+    const b = btnOf(stat, '+');
+    const tr = b && b.closest('tr');
+    const cell = tr && tr.children[1];
+    const m = cell && /(\d+)/.exec(cell.textContent || '');
+    return m ? Number(m[1]) : null;
+  }
+  async function waitChange(stat, from) {
+    for (let t = 0; t < 1500; t += 30) {
+      const v = valueOf(stat);
+      if (v !== null && v !== from) return v;
+      await sleep(30);
+    }
+    return null;
+  }
+
+  // ── 1) 目標數字 ──
+  async function goTo(stat, target, msg) {
+    if (busy) return;
+    busy = true;
+    try {
+      let v = valueOf(stat);
+      if (v === null) { msg.textContent = '讀不到目前的值'; return; }
+      const start = v;
+      let why = '';
+      for (let i = 0; i < 200 && v !== target; i++) {
+        const up = v < target;
+        const b = btnOf(stat, up ? '+' : '−');
+        if (!b || b.disabled) { why = up ? '屬性點不夠或已到上限' : '只能取消這次預覽加的點'; break; }
+        press(b);
+        const nv = await waitChange(stat, v);
+        if (nv === null) { why = '畫面沒有變化'; break; }
+        v = nv;
+      }
+      msg.textContent = v === target ? `${start} → ${v}` : `停在 ${v}（${why}）`;
+      msg.style.color = v === target ? 'var(--text-dim,#888)' : 'var(--danger,#c00)';
+    } finally { busy = false; }
+  }
+
+  function decorate() {
+    for (const stat of STATS) {
+      const b = btnOf(stat, '+');
+      const tr = b && b.closest('tr');
+      if (!tr || tr.hasAttribute(DONE)) continue;
+      tr.setAttribute(DONE, '1');
+      const td = document.createElement('td');
+      td.className = 'pq-stat-assist';
+      td.style.cssText = 'white-space:nowrap;padding-left:4px';
+      const input = document.createElement('input');
+      input.type = 'number'; input.min = '1'; input.max = '99'; input.placeholder = '目標';
+      input.className = 'xp-input';
+      input.setAttribute('aria-label', `${stat} 目標值`);
+      input.style.cssText = 'width:3.6em;font-size:11px;padding:0 2px';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'xp-btn small'; go.textContent = '到';
+      go.title = `自動按 ▲（或 ▼）把 ${stat} 點到目標值（只是預覽，要按「確定」才會真的分配）`;
+      go.style.cssText = 'min-width:0;padding:0 4px';
+      const msg = document.createElement('span');
+      msg.style.cssText = 'font-size:10px;margin-left:2px';
+      const run = () => {
+        const n = Number(input.value);
+        if (!input.value || !Number.isInteger(n) || n < 1 || n > 99) { msg.textContent = '請輸入 1～99'; msg.style.color = 'var(--danger,#c00)'; return; }
+        goTo(stat, n, msg);
+      };
+      go.addEventListener('click', run);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+      td.append(input, go, msg);
+      tr.append(td);
+    }
+  }
+
+  // ── 2) 按住連續點 ──
+  let hold = null;
+  let swallowUntil = 0;
+  function stopHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    if (hold.repeated) swallowUntil = Date.now() + 600;   // 放開時瀏覽器還會送一次 click，不要多算
+    hold = null;
+  }
+  function tick(label) {
+    if (!hold || hold.label !== label) return;
+    const b = byLabel(label);
+    if (!b || b.disabled) { stopHold(); return; }
+    press(b);
+    hold.repeated = true;
+    hold.timer = setTimeout(() => tick(label), 70);
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const b = e.target instanceof Element ? e.target.closest('button[aria-label]') : null;
+    const label = b && b.getAttribute('aria-label');
+    if (!label || !holdable(b, label) || b.disabled) return;
+    stopHold();
+    hold = { label, repeated: false, timer: setTimeout(() => tick(label), 400) };
+  }, true);
+  for (const ev of ['pointerup', 'pointercancel', 'blur']) (ev === 'blur' ? window : document).addEventListener(ev, stopHold, true);
+  // 手機：長按按鈕不要跳出系統選單、不要選取文字、不要被當成捲動（不然放開前就被取消）
+  (() => {
+    const st = document.createElement('style');
+    st.id = 'pq-stat-assist-touch';
+    st.textContent = 'button[aria-label$=" +1"],button[aria-label$=" \u22121"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+  document.addEventListener('contextmenu', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('button[aria-label]') : null;
+    if (b && holdable(b, b.getAttribute('aria-label') || '')) e.preventDefault();
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (Date.now() > swallowUntil) return;
+    const b = e.target instanceof Element ? e.target.closest('button[aria-label]') : null;
+    if (b && holdable(b, b.getAttribute('aria-label') || '')) { e.stopPropagation(); e.preventDefault(); swallowUntil = 0; }
+  }, true);
+
+  // ── 4) 含前置技能一起點 ──
+  const PRE = 'data-pq-skill-pre';
+  let pack = null;
+  async function loadPack() {
+    if (pack) return pack;
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /^https:\/\/playpq\.com\/assets\/pack-[\w-]+\.js$/.test(n));
+    if (!url) return null;
+    const mod = await import(url);
+    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.skills) && Array.isArray(v.jobs));
+    if (!p) return null;
+    const idByName = new Map();
+    for (const k of p.skills) if (k && k.name && !idByName.has(k.name)) idByName.set(k.name, k.id);
+    pack = { jobs: p.jobs, idByName };
+    return pack;
+  }
+  const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  // 技能列：「＋」按鈕（技能名稱 +1）→ 名稱、目前等級（含預覽）、最高等級
+  function skillRows() {
+    const out = new Map();
+    for (const b of document.querySelectorAll('button[aria-label$=" +1"]')) {
+      const label = b.getAttribute('aria-label') || '';
+      if (!isSkillBtn(b, label)) continue;
+      const li = b.closest('li');
+      const m = li && /Lv\s*(\d+)\s*\/\s*(\d+)/.exec(norm(li.textContent));
+      if (!m) continue;
+      out.set(label.slice(0, -3), { li, plus: b, lv: Number(m[1]), max: Number(m[2]) });
+    }
+    return out;
+  }
+  function skillPoints() {
+    for (const el of document.querySelectorAll('p')) {
+      const t = norm(el.textContent);
+      const m = /技能點：\s*(\d+)/.exec(t);
+      if (m && /Job Lv/.test(t)) return Number(m[1]);
+    }
+    return null;
+  }
+  function jobName() {
+    for (const el of document.querySelectorAll('p.font-bold')) {
+      const next = el.nextElementSibling;
+      if (next && /Job Lv/.test(next.textContent || '') && /技能點/.test(next.textContent || '')) return norm(el.textContent);
+    }
+    return null;
+  }
+  // 技能樹：目前職業（名稱相同）裡有這個技能的那一棵；找不到就用任何有這個技能的職業
+  function treeFor(pk, id) {
+    const jn = jobName();
+    const has = (j) => Array.isArray(j.skillTree) && j.skillTree.some((e) => e && e.id === id);
+    const job = pk.jobs.find((j) => j.name === jn && has(j)) || pk.jobs.find(has);
+    return job ? new Map(job.skillTree.map((e) => [e.id, e])) : null;
+  }
+  function say(li, text) {
+    let m = li.querySelector('[data-pq-skill-pre-msg]');
+    if (!m) { m = document.createElement('div'); m.setAttribute('data-pq-skill-pre-msg', '1'); m.className = 'text-[11px]'; li.append(m); }
+    m.textContent = text;
+  }
+  async function learnWithPrereq(name) {
+    if (busy) return;
+    const rows0 = skillRows();
+    const row0 = rows0.get(name);
+    if (!row0) return;
+    const pk = await loadPack();
+    if (!pk) { say(row0.li, '讀不到遊戲的技能資料'); return; }
+    const targetId = pk.idByName.get(name);
+    const tree = targetId && treeFor(pk, targetId);
+    if (!tree || !tree.has(targetId)) { say(row0.li, '技能樹裡找不到這個技能'); return; }
+    const nameOf = (id) => { for (const [n, i] of pk.idByName) if (i === id) return n; return id; };
+    // 需要的等級（前置先排），會照技能樹一路往上找
+    const want = new Map();
+    const order = [];
+    const need = (id, lv, depth) => {
+      if (depth > 30) throw new Error('技能樹太深');
+      const e = tree.get(id);
+      if (!e) throw new Error(`技能樹裡沒有 ${nameOf(id)}`);
+      for (const [rid, rlv] of Object.entries(e.requires || {})) need(rid, Number(rlv), depth + 1);
+      if ((want.get(id) || 0) < lv) want.set(id, lv);
+      if (!order.includes(id)) order.push(id);
+    };
+    let cost = 0;
+    try {
+      need(targetId, row0.lv + 1, 0);
+      const rows = skillRows();
+      for (const id of order) {
+        const n = nameOf(id), r = rows.get(n), e = tree.get(id);
+        const cur = r ? r.lv : 0, w = want.get(id);
+        if (cur >= w) continue;
+        if (!r) throw new Error(`畫面上找不到「${n}」`);
+        if (w > r.max) throw new Error(`「${n}」最高只有 Lv ${r.max}`);
+        if (e && e.questJobLv !== undefined) throw new Error(`前置「${n}」是任務技能（Job Lv ${e.questJobLv} 才能學），請先學它`);
+        cost += w - cur;
+      }
+    } catch (err) { say(row0.li, String(err.message || err)); return; }
+    const pts = skillPoints();
+    if (pts !== null && cost > pts) { say(row0.li, `技能點不夠：需要 ${cost} 點，剩 ${pts} 點`); return; }
+    busy = true;
+    try {
+      for (const id of order) {
+        const n = nameOf(id);
+        for (let guard = 0; guard < 20; guard++) {
+          const r = skillRows().get(n);
+          if (!r || r.lv >= want.get(id)) break;
+          if (r.plus.disabled) { say(row0.li, `「${n}」不能再加：${r.plus.getAttribute('title') || '遊戲不讓加'}`); return; }
+          const before = r.lv;
+          press(r.plus);
+          let changed = false;
+          for (let t = 0; t < 1500; t += 30) { await sleep(30); const x = skillRows().get(n); if (x && x.lv !== before) { changed = true; break; } }
+          if (!changed) { say(row0.li, `「${n}」按了沒有反應，已停止`); return; }
+        }
+      }
+      const done = order.filter((id) => id !== targetId).map((id) => `${nameOf(id)} Lv ${want.get(id)}`);
+      say(row0.li, (done.length ? `已補前置：${done.join('、')}；` : '') + `已預覽「${name}」+1（共 ${cost} 點）　記得按遊戲的「確定」`);
+    } finally {
+      busy = false;
+    }
+  }
+  function decorateSkills() {
+    for (const [name, r] of skillRows()) {
+      const has = r.li.querySelector(`[${PRE}]`);
+      const locked = r.plus.disabled && r.lv < r.max;
+      if (!locked) { if (has && !busy) has.remove(); continue; }
+      if (has) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'xp-btn small';
+      b.setAttribute(PRE, '1');
+      b.textContent = '⇪ 含前置';
+      b.title = '把需要的前置技能補到需要的等級，再點這個技能 1 級（只是預覽，要按遊戲的「確定」才會學）';
+      b.addEventListener('click', () => learnWithPrereq(name));
+      r.plus.after(b);
+    }
+  }
+
+  let pending = false;
+  new MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    setTimeout(() => { pending = false; decorate(); decorateSkills(); }, 250);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  decorate();
+  decorateSkills();
+})();
+
+  }
+  // 離開期間報告自動關閉（秒數用事件設定，0＝不自動關）
+  function runAwayClose() {
+// 離開期間報告自動關閉（電腦版 v0.27.68 移植到 Android v0.15.0／iOS 腳本 v0.9.0；秒數用 pq-away-close-cfg 事件設定）
+// 遊戲的「離開期間報告」出現後，倒數 N 秒自動按遊戲自己的「關閉」；倒數時在「關閉」旁顯示剩幾秒。
+// 在報告上點一下（關閉以外的地方）或捲動，就取消這次的自動關閉，讓玩家慢慢看。
+// 只讀畫面、只按這個報告的「關閉」；不讀寫 Cookie／儲存空間、不連網。
+(() => {
+  const FLAG = '__PQ_AWAY_CLOSE__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  let sec = 3;   // 由 App／面板用 pq-away-close-cfg 事件設定（0＝關閉）
+  const NOTE = 'data-pq-away-close';
+  let seen = null, timer = 0, cancelled = false;
+
+  const find = () => document.querySelector('[role="dialog"][aria-label="離開期間報告"]');
+  const closeBtn = (d) => [...d.querySelectorAll('button.xp-btn.primary')].find((b) => b.textContent.trim() === '關閉') || null;
+  function stop() {
+    clearTimeout(timer);
+    timer = 0;
+    const n = seen && seen.querySelector('[' + NOTE + ']');
+    if (n) n.remove();
+  }
+  function start(d) {
+    stop();
+    seen = d;
+    cancelled = false;
+    if (!(sec > 0)) return;
+    const btn = closeBtn(d);
+    if (!btn || !btn.parentElement) return;
+    let left = sec;
+    const note = document.createElement('span');
+    note.setAttribute(NOTE, '1');
+    note.className = 'text-[11px] text-[var(--text-dim)]';
+    note.style.marginRight = '8px';
+    note.style.alignSelf = 'center';
+    const show = () => { note.textContent = `${left} 秒後自動關閉（點一下報告就取消）`; };
+    show();
+    btn.parentElement.insertBefore(note, btn);
+    const cancel = (e) => {
+      if (cancelled || (e && e.target instanceof Node && closeBtn(d) && closeBtn(d).contains(e.target))) return;
+      cancelled = true;
+      stop();
+    };
+    d.addEventListener('pointerdown', cancel, true);
+    d.addEventListener('wheel', cancel, { capture: true, passive: true });
+    d.addEventListener('touchmove', cancel, { capture: true, passive: true });   // 手機：捲動報告也取消
+    const step = () => {
+      if (cancelled || !d.isConnected) { stop(); return; }
+      left--;
+      if (left > 0) {
+        const n = d.querySelector('[' + NOTE + ']');
+        if (n) n.textContent = `${left} 秒後自動關閉（點一下報告就取消）`;
+        timer = setTimeout(step, 1000);
+        return;
+      }
+      stop();
+      const b = closeBtn(d);
+      if (b && !b.disabled) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    };
+    timer = setTimeout(step, 1000);
+  }
+  function scan() {
+    const d = find();
+    if (!d) { if (seen) stop(); seen = null; return; }
+    if (d !== seen) start(d);
+  }
+  let pending = 0;
+  new MutationObserver(() => { if (pending) return; pending = setTimeout(() => { pending = 0; scan(); }, 300); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  scan();
+  // 啟動器改了秒數（0＝關閉）
+  document.addEventListener('pq-away-close-cfg', (e) => {
+    const s = e && e.detail && e.detail.sec;
+    if (Number.isInteger(s) && s >= 0 && s <= 60) { sec = s; if (!(s > 0)) stop(); }
+  });
+})();
+
+  }
+  if (store.get('statAssist', true)) { try { runStatAssist(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  try { runAwayClose(); } catch (e) { /* 出錯不影響本腳本 */ }
+  const pushAway = () => { try { document.dispatchEvent(new CustomEvent('pq-away-close-cfg', { detail: { sec: Math.max(0, Math.min(60, Number(store.get('awayCloseSec', 3)) || 0)) } })); } catch (e) { /* ignore */ } };
+  pushAway();
+  // 遊戲 API、背包長按選單／→ 全角色、配置檔 → 全角色、隨地圖自動設定、存取錢（自動）
+  window.__pqApi = (
+// 遊戲 API（電腦版 MiniGameBrowser v0.27.65 Api/GameApi.js 移植到 Android v0.15.0／iOS 腳本 v0.9.0，三個版本同一套規則）
+// 手機版差別：角色可以用編號（網站自己送出的進入請求 /api/characters/{id}?deferCatchup=1）或名稱指定；多了 roster（同帳號角色清單，唯讀）。
+// 2026-12-23 使用者決定改用遊戲 API（遊戲作者不介意 API，頻率不要太快）。
+// 依據：遊戲網站前端程式碼（pet-*.js／index-*.js，2026-12-23 讀取），做法和遊戲自己的畫面相同，不是猜測：
+//   讀取：GET /api/account/characters-overview（全帳號角色：Zeny、掛機中、地圖、停止原因；倉庫 Zeny）
+//         GET /api/characters/{id}?deferCatchup=1（單一角色目前狀態）
+//   操作：POST /api/characters/{id}/commands，內容 {commandId, command:{type,...}}，
+//         標頭 content-type: application/json、x-ro-client: 1、x-ro-config-level（從遊戲自己的程式讀出版本號）
+// 安全：只在 https://playpq.com/ 上、同源（瀏覽器自己帶登入狀態，不讀 Cookie／Storage）、
+//       只允許下面列出的讀取路徑與指令種類，每個指令的欄位逐一檢查；同一個視窗兩次請求至少隔 0.7 秒（v0.27.55 是 1.5 秒），讀取結果快取 20 秒。
+// 因為網路請求要等回應，每次呼叫只「開始」或「查詢」一件工作，由程式輪詢結果。
+((op, a) => {
+  'use strict';
+  a = a || {};
+  const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
+  if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return fail('只能在 https://playpq.com/ 使用');
+
+  const KEY = '__PQ_GAME_API__';
+  const S = window[KEY] || (window[KEY] = { jobs: {}, seq: 0, last: 0, cache: {}, level: null, maps: null, fees: null });
+  const MIN_GAP_MS = 700;   // v0.27.56：1.5 秒太慢（存一次錢要 5～6 秒），改 0.7 秒；一次操作最多 3 個請求
+  const CACHE_MS = 20000;
+  // 允許的指令與欄位（v0.27.55 存取錢、開始／停止掛機；v0.27.56 換地圖）
+  const COMMANDS = {
+    storageZeny: (c) => (c.action === 'deposit' || c.action === 'withdraw') && Number.isSafeInteger(c.amount) && c.amount > 0 && c.amount <= 1e12 ? { type: 'storageZeny', action: c.action, amount: c.amount } : null,
+    start: () => ({ type: 'start' }),
+    stop: () => ({ type: 'stop' }),
+    // v0.27.56 換地圖（回儲存點、地圖輪替、批量換地圖）：地圖代碼要存在於遊戲資料檔（送出前另外核對）
+    selectMap: (c) => typeof c.mapId === 'string' && /^[a-z0-9_]{1,40}$/.test(c.mapId) ? { type: 'selectMap', mapId: c.mapId } : null,
+  };
+  const GET_PATHS = [/^\/api\/account\/characters-overview$/, /^\/api\/characters\/\d{1,12}\?deferCatchup=1$/];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const MONEY_STOPS = ['CRITICAL_SUPPLY', 'WARP_FEE'];
+
+  class ApiError extends Error { constructor(code, message, status, retryAfter) { super(message); this.code = code; this.status = status; this.retryAfter = retryAfter; } }
+
+  async function gap() {
+    for (;;) {
+      const wait = S.last + MIN_GAP_MS - Date.now();
+      if (wait <= 0) { S.last = Date.now(); return; }
+      await sleep(wait);
+    }
+  }
+  function assetUrls() {
+    const set = new Set();
+    for (const e of performance.getEntriesByType('resource')) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(e.name)) set.add(e.name);
+    for (const s of document.scripts) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(s.src || '')) set.add(s.src);
+    return [...set];
+  }
+  // 從遊戲自己的程式讀出 x-ro-config-level 的值（遊戲改版時跟著變）
+  async function configLevel() {
+    if (S.level) return S.level;
+    for (const u of assetUrls()) {
+      const t = await (await fetch(u, { credentials: 'same-origin' })).text();
+      const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+      if (!name) continue;
+      const v = new RegExp('\\[' + name[1].replace(/\$/g, '\\$') + '\\]:`(\\d{1,4})`').exec(t);
+      if (v) { S.level = v[1]; return S.level; }
+    }
+    throw new ApiError('NO_CONFIG_LEVEL', '讀不到遊戲的版本設定，沒有送出');
+  }
+  // 地圖種類與倉庫費（遊戲資料檔與遊戲程式裡的表）
+  async function maps() {
+    if (S.maps) return S.maps;
+    const url = assetUrls().find((u) => /\/assets\/pack-[\w-]+\.js$/.test(u));
+    if (!url) throw new ApiError('NO_PACK', '讀不到遊戲資料檔');
+    const mod = await import(url);
+    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.maps) && Array.isArray(v.monsters));
+    if (!p) throw new ApiError('NO_PACK', '遊戲資料檔格式不同');
+    const m = {};
+    for (const x of p.maps) if (x && typeof x.id === 'string') m[x.id] = { type: x.type, name: x.name };
+    const it = new Map();
+    if (Array.isArray(p.items)) for (const x of p.items) if (x && Number.isSafeInteger(x.id)) it.set(x.id, { name: x.name, category: x.category, cardSlots: x.cardSlots || 0, noSell: !!x.noSell, sell: Number(x.sell) || 0 });
+    S.items = it;
+    // v0.27.65 每張地圖會掉的道具（地圖的怪物 spawns → 怪物 drops／card）
+    const mons = new Map();
+    if (Array.isArray(p.monsters)) for (const x of p.monsters) if (x && Number.isSafeInteger(x.id)) mons.set(x.id, x);
+    const drops = {};
+    for (const x of p.maps) {
+      if (!x || typeof x.id !== 'string' || !Array.isArray(x.spawns)) continue;
+      const set = new Set();
+      for (const sp of x.spawns) {
+        const mo = sp && mons.get(sp.monsterId);
+        if (!mo) continue;
+        for (const d of Array.isArray(mo.drops) ? mo.drops : []) if (d && Number.isSafeInteger(d.itemId)) set.add(d.itemId);
+        const card = mo.card && typeof mo.card === 'object' ? mo.card.itemId : mo.card;
+        if (Number.isSafeInteger(card)) set.add(card);
+      }
+      drops[x.id] = set;
+    }
+    S.drops = drops;
+    S.maps = m;
+    return m;
+  }
+  async function fees() {
+    if (S.fees) return S.fees;
+    for (const u of assetUrls()) {
+      const t = await (await fetch(u, { credentials: 'same-origin' })).text();
+      for (const mm of t.matchAll(/\{alberta:\d+,[a-z_]+:\d+(?:,[a-z_]+:\d+)*\}/g)) {
+        const obj = {};
+        for (const kv of mm[0].slice(1, -1).split(',')) { const [k, v] = kv.split(':'); obj[k] = Number(v); }
+        if (Object.values(obj).every((v) => v > 0 && v <= 300) && obj.prontera) { S.fees = obj; return obj; }
+      }
+    }
+    S.fees = {};
+    return S.fees;
+  }
+
+  async function req(method, path, body) {
+    if (method === 'GET' && !GET_PATHS.some((r) => r.test(path))) throw new ApiError('BAD_PATH', '不允許的讀取');
+    if (method === 'POST' && !/^\/api\/characters\/\d{1,12}\/commands$/.test(path)) throw new ApiError('BAD_PATH', '不允許的操作');
+    const headers = method === 'POST' ? { 'content-type': 'application/json', 'x-ro-client': '1', 'x-ro-config-level': await configLevel() } : {};
+    for (let attempt = 0; ; attempt++) {
+      await gap();
+      const r = await fetch(path, { method, credentials: 'same-origin', headers, body: method === 'POST' ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch { throw new ApiError('INVALID_RESPONSE', `伺服器回應格式不正確（HTTP ${r.status}）`, r.status); }
+      if (r.ok) return j;
+      const e = j.error || {};
+      const code = e.code || 'HTTP_' + r.status;
+      const ra = Number(r.headers.get('retry-after'));
+      // 太頻繁／忙碌：等一下再試一次（讀取最多兩次；操作只在伺服器明確說太頻繁時重送一次）
+      if (attempt === 0 && (code === 'RATE_LIMITED' || code === 'SERVER_BUSY' || (method === 'GET' && r.status >= 502))) {
+        await sleep(Math.min(15000, Number.isFinite(ra) && ra > 0 ? ra * 1000 : 5000));
+        continue;
+      }
+      throw new ApiError(code, e.message || `請求失敗（HTTP ${r.status}）`, r.status, ra);
+    }
+  }
+
+  async function overview(force) {
+    const c = S.cache.overview;
+    if (!force && c && Date.now() - c.at < CACHE_MS) return c.data;
+    const d = await req('GET', '/api/account/characters-overview');
+    S.cache.overview = { at: Date.now(), data: d };
+    return d;
+  }
+  // who：{ id, name }（有編號就用編號；手機版）或角色名稱字串（電腦版）
+  async function findMe(who, force) {
+    const id = who && typeof who === 'object' && Number.isSafeInteger(Number(who.id)) && Number(who.id) > 0 ? Number(who.id) : null;
+    const name = typeof who === 'string' ? who : who && typeof who.name === 'string' ? who.name : '';
+    if (!id && !name.trim()) throw new ApiError('NO_NAME', '讀不到這個分頁的角色');
+    const d = await overview(force);
+    const list = Array.isArray(d.characters) ? d.characters : [];
+    const hit = id ? list.filter((c) => c && Number(c.id) === id) : list.filter((c) => c && c.name === name.trim());
+    if (hit.length !== 1) throw new ApiError('NO_CHARACTER', hit.length ? '帳號裡有同名角色，無法分辨' : id ? '這個帳號裡找不到目前的角色' : `帳號裡找不到「${name.trim()}」`);
+    return { d, c: hit[0] };
+  }
+  // 手機版：同帳號的角色清單（唯讀；「→ 全角色」選角色用）
+  async function roster(force) {
+    const d = await overview(force);
+    const m = await maps();
+    const list = (Array.isArray(d.characters) ? d.characters : []).filter((c) => c && Number.isSafeInteger(Number(c.id)) && typeof c.name === 'string')
+      .map((c) => ({ id: Number(c.id), name: c.name, job: c.job || null, baseLv: c.baseLv ?? null, running: !!c.running,
+        mapId: typeof c.mapId === 'string' ? c.mapId : null, map: typeof c.mapId === 'string' && m[c.mapId] ? m[c.mapId].name : c.mapId || null }));
+    return { ok: true, characters: list, storageZeny: Number.isSafeInteger(d.storageZeny) ? d.storageZeny : null };
+  }
+  // live＝再讀一次這隻角色目前的狀態（總覽是「最後存下來的進度」，開著的角色可能慢一點）
+  async function brief(name, force, live) {
+    const { d, c } = await findMe(name, force);
+    const m = await maps(), f = await fees();
+    const own = Object.assign({}, c.own || {});
+    let mapId = typeof c.mapId === 'string' ? c.mapId : null;
+    let running = !!c.running, activity = null, pendingStop = false, saveMap = null, craftBatch = false;
+    if (live) {
+      const id = Number(c.id);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+      const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+      const snap = g && g.snapshot;
+      if (Number(g && g.characterId) === id && snap && snap.character) {
+        if (Number.isSafeInteger(snap.character.zeny)) own.zeny = snap.character.zeny;
+        if (typeof snap.mapId === 'string') mapId = snap.mapId;
+        if (typeof snap.activity === 'string') { activity = snap.activity; running = snap.activity !== 'stopped' || !!snap.craftBatch; }
+        pendingStop = snap.pendingStop != null && snap.pendingStop !== false;
+        craftBatch = !!snap.craftBatch;
+        if (typeof snap.saveMap === 'string') saveMap = snap.saveMap;
+      }
+    }
+    return {
+      id: c.id, name: c.name, job: c.job || null, baseLv: c.baseLv ?? null,
+      running, activity, pendingStop, craftBatch, saveMap, saveMapName: saveMap && m[saveMap] ? m[saveMap].name : saveMap,
+      saveMapTown: saveMap ? (m[saveMap] ? m[saveMap].type === 'town' : null) : null, vending: !!c.vending, crafting: !!c.crafting, tower: !!c.tower, frozen: !!c.frozen,
+      mapId, map: mapId && m[mapId] ? m[mapId].name : mapId, town: mapId ? (m[mapId] ? m[mapId].type === 'town' : null) : null,
+      fee: mapId && Number.isFinite(f[mapId]) ? f[mapId] : null,
+      zeny: Number.isSafeInteger(own.zeny) ? own.zeny : null, stop: typeof own.stop === 'string' ? own.stop : null,
+      moneyStop: !running && MONEY_STOPS.includes(own.stop), dead: !!own.dead,
+      storageZeny: Number.isSafeInteger(d.storageZeny) ? d.storageZeny : null,
+    };
+  }
+  async function command(name, cmd) {
+    const make = cmd && typeof cmd.type === 'string' && Object.prototype.hasOwnProperty.call(COMMANDS, cmd.type) ? COMMANDS[cmd.type] : null;
+    const clean = make ? make(cmd) : null;
+    if (!clean) throw new ApiError('BAD_COMMAND', '不允許的操作或欄位不正確');
+    if (clean.type === 'selectMap' && !(await maps())[clean.mapId]) throw new ApiError('BAD_COMMAND', '遊戲資料裡沒有這張地圖');
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+    const commandId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    const res = await req('POST', `/api/characters/${id}/commands`, { commandId, command: clean });
+    delete S.cache.overview;   // 操作後重新讀
+    // 遊戲回應裡帶著操作後的角色畫面資料（和遊戲畫面用的相同）：直接拿身上 Zeny 與掛機狀態，不用再讀一次
+    const v = res && res.view;
+    const ch = v && (v.character || (v.snapshot && v.snapshot.character));
+    const act = v && (v.activity || (v.snapshot && v.snapshot.activity));
+    return { ok: true, did: clean.type, zeny: ch && Number.isSafeInteger(ch.zeny) ? ch.zeny : null, activity: typeof act === 'string' ? act : null };
+  }
+
+  // v0.27.57 改掛機地圖（自動地圖輪替、批量設定掛機地圖）：讀角色目前的掛機設定與版本號，只把 lockMap 換掉再整份送回
+  // （和遊戲「套用設定」送的一樣是 updateConfig）；帶 expectedCommandRevision，設定在這之間被別處改過時伺服器會拒絕，不會蓋掉。
+  async function lockMap(name, mapId) {
+    if (typeof mapId !== 'string' || !/^[a-z0-9_]{1,40}$/.test(mapId)) throw new ApiError('BAD_COMMAND', '地圖代碼不正確');
+    const m = await maps();
+    if (!m[mapId]) throw new ApiError('BAD_COMMAND', '遊戲資料裡沒有這張地圖');
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const snap = g && g.snapshot;
+    const cfg = snap && snap.config;
+    if (Number(g && g.characterId) !== id || !cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new ApiError('NO_CONFIG', '讀不到掛機設定');
+    if (!Number.isSafeInteger(g.commandRevision)) throw new ApiError('NO_REVISION', '讀不到設定版本，沒有送出');
+    const before = typeof cfg.lockMap === 'string' ? cfg.lockMap : null;
+    if (before === mapId) return { ok: true, already: true, before };
+    const config = Object.assign({}, cfg, { lockMap: mapId });
+    const commandId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    const res = await req('POST', `/api/characters/${id}/commands`, { commandId, command: { type: 'updateConfig', config }, expectedCommandRevision: g.commandRevision });
+    delete S.cache.overview;
+    const v = res && res.view;
+    const after = v && v.snapshot && v.snapshot.config && typeof v.snapshot.config.lockMap === 'string' ? v.snapshot.config.lockMap : null;
+    if (after !== null && after !== mapId) throw new ApiError('NOT_SAVED', `送出後讀回的掛機地圖是 ${after}，不是 ${mapId}`);
+    return { ok: true, already: false, before, after };
+  }
+
+  // ── v0.27.58 掛機設定類：讀角色最新的掛機設定與版本號，只改需要的欄位再整份送回（updateConfig＋expectedCommandRevision） ──
+  async function editConfig(name, change) {
+    await maps();
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const snap = g && g.snapshot;
+    const cfg = snap && snap.config;
+    if (Number(g && g.characterId) !== id || !cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new ApiError('NO_CONFIG', '讀不到掛機設定');
+    if (!Number.isSafeInteger(g.commandRevision)) throw new ApiError('NO_REVISION', '讀不到設定版本，沒有送出');
+    const out = change(cfg, snap);            // 回傳 { patch, note } 或 { skip: 原因 }
+    if (!out || out.skip) return { ok: true, changed: false, note: out ? out.skip : '不用改' };
+    const config = Object.assign({}, cfg, out.patch);
+    const commandId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    await req('POST', `/api/characters/${id}/commands`, { commandId, command: { type: 'updateConfig', config }, expectedCommandRevision: g.commandRevision });
+    delete S.cache.overview;
+    return { ok: true, changed: true, note: out.note || '' };
+  }
+
+  // 背包右鍵「→ 全角色」：和遊戲物品資訊的「回城：不處理／賣／存倉」「加入／移出丟棄清單」改的欄位相同
+  //   回城處理：autoSell（賣）、autoStorage.items（存倉；不是存倉時拿掉 keep），送出時 autoStorage.enabled＝enabled 且清單不是空的
+  //   丟棄清單：autoDiscard（最多 500 項）
+  function resolveItem(itemId, itemName, display) {
+    const it = S.items || new Map();
+    if (Number.isSafeInteger(itemId) && it.has(itemId)) return itemId;
+    const nm = typeof itemName === 'string' ? itemName.trim() : '';
+    let list = [...it.entries()].filter(([, v]) => v.name === nm);
+    if (list.length > 1) {
+      const slots = /\[(\d+)\]\s*$/.exec(typeof display === 'string' ? display : '');
+      const n = slots ? Number(slots[1]) : 0;
+      list = list.filter(([, v]) => (v.cardSlots || 0) === n);
+    }
+    if (list.length !== 1) throw new ApiError('NO_ITEM', list.length ? '有同名道具，無法分辨' : `遊戲資料裡找不到「${nm}」`);
+    return list[0][0];
+  }
+  async function itemSet(name, itemId, itemName, display, action) {
+    // 手機版另外有 none（只把回城改成不處理）、undiscard（只移出丟棄清單）
+    if (!['discard', 'sell', 'store', 'clear', 'none', 'undiscard'].includes(action)) throw new ApiError('BAD_COMMAND', '未知的動作');
+    await maps();
+    const iid = resolveItem(Number(itemId), itemName, display);
+    const def = S.items.get(iid);
+    const label = def.name + (def.cardSlots ? ` [${def.cardSlots}]` : '');
+    return editConfig(name, (cfg) => {
+      const sellList = Array.isArray(cfg.autoSell) ? cfg.autoSell : [];
+      const st = cfg.autoStorage && typeof cfg.autoStorage === 'object' ? cfg.autoStorage : { enabled: false, abovePercent: 70, items: [] };
+      const stItems = Array.isArray(st.items) ? st.items : [];
+      const drop = Array.isArray(cfg.autoDiscard) ? cfg.autoDiscard : [];
+      const supplied = (Array.isArray(cfg.townBuy) && cfg.townBuy.some((e) => e && e.itemId === iid)) || (Array.isArray(cfg.restock) && cfg.restock.some((e) => e && e.itemId === iid));
+      const town = (mode) => {
+        const keep = Object.assign({}, st.keep || {});
+        if (mode !== 'store') delete keep[iid];
+        const items = [...stItems.filter((e) => e !== iid), ...(mode === 'store' ? [iid] : [])];
+        return { autoSell: [...sellList.filter((e) => e !== iid), ...(mode === 'sell' ? [iid] : [])], autoStorage: Object.assign({}, st, { items, keep, enabled: !!st.enabled && items.length > 0 }) };
+      };
+      const cur = sellList.includes(iid) ? 'sell' : stItems.includes(iid) ? 'store' : 'none';
+      if (action === 'discard') {
+        if (def.category === 'card' || (def.category === 'equipment' && def.cardSlots > 0)) return { skip: `${label} 是卡片或有洞的裝備，不加入丟棄清單` };
+        if (drop.includes(iid)) return { skip: '原本就在丟棄清單' };
+        if (drop.length >= 500) return { skip: '丟棄清單已滿 500 項' };
+        return { patch: { autoDiscard: [...drop, iid] }, note: '已加入丟棄清單' };
+      }
+      if (action === 'sell') {
+        if (cur === 'sell') return { skip: '原本就是回城賣' };
+        if (def.noSell) return { skip: `${label} 不可販售` };
+        if (supplied) return { skip: '這個道具有設補給，回城不賣' };
+        return { patch: town('sell'), note: '已設為回城賣' };
+      }
+      if (action === 'store') {
+        if (cur === 'store') return { skip: '原本就是存倉' };
+        const p = town('store');
+        return { patch: p, note: '已設為存倉' + (p.autoStorage.enabled ? '' : '（回城存倉目前沒有開啟，要到掛機設定「回城與負重」勾選）') };
+      }
+      const inDrop = drop.includes(iid);
+      if (action === 'none') {
+        if (cur === 'none') return { skip: '原本就是回城不處理' };
+        return { patch: town('none'), note: '已設為回城不處理' };
+      }
+      if (action === 'undiscard') {
+        if (!inDrop) return { skip: '原本就不在丟棄清單' };
+        return { patch: { autoDiscard: drop.filter((e) => e !== iid) }, note: '已移出丟棄清單' };
+      }
+      // clear：回城改不處理＋移出丟棄清單
+      if (cur === 'none' && !inDrop) return { skip: '原本就沒有設定' };
+      const patch = cur === 'none' ? {} : town('none');
+      if (inDrop) patch.autoDiscard = drop.filter((e) => e !== iid);
+      return { patch, note: '已清除道具設定' };
+    }).then((r) => Object.assign(r, { item: label }));
+  }
+
+  // ── v0.27.65 隨地圖自動設定（使用者要求）：掛機地圖會掉、但還沒設定的道具，照分類設定撿取／存倉／回城賣 ──
+  //   分類：消耗品 consumable、裝備 equipment、卡片 card、雜物＝遊戲的「材料」material、其他＝etc／ammo
+  //   動作：keep 保留原設定、pickStore 優先撿取＋存倉、store 全部存倉、sell 回城賣、pickSell 優先撿取＋回城賣、valuable 僅貴重物（卡片或賣價 ≥ valueMin）優先撿取＋存倉
+  //   「已設定」＝已在自動使用、解除異常、補給、回城賣、存倉、優先撿、丟棄、必撿、撿取清單任何一處；這些一律不動
+  const MAP_ACTIONS = ['keep', 'pickStore', 'store', 'sell', 'pickSell', 'valuable'];
+  const MAP_CATS = ['consumable', 'equipment', 'card', 'junk', 'other'];
+  const catOf = (c) => c === 'consumable' || c === 'equipment' || c === 'card' ? c : c === 'material' ? 'junk' : 'other';
+  function idsIn(v, out) {
+    if (Number.isSafeInteger(v)) out.add(v);
+    else if (Array.isArray(v)) for (const x of v) idsIn(x, out);
+    else if (v && typeof v === 'object') {
+      if (Number.isSafeInteger(v.itemId)) out.add(v.itemId);
+      if (Array.isArray(v.items)) idsIn(v.items, out);
+    }
+    return out;
+  }
+  async function mapItems(name, rules, valueMin) {
+    if (!rules || typeof rules !== 'object') throw new ApiError('BAD_COMMAND', '規則不正確');
+    const rule = {};
+    for (const k of MAP_CATS) rule[k] = MAP_ACTIONS.includes(rules[k]) ? rules[k] : 'keep';
+    const vmin = Number.isSafeInteger(valueMin) && valueMin >= 0 && valueMin <= 1e9 ? valueMin : 1000;
+    if (MAP_CATS.every((k) => rule[k] === 'keep')) return { ok: true, changed: false, note: '每個分類都是「保留原設定」' };
+    return editConfig(name, (cfg) => {
+      const map = typeof cfg.lockMap === 'string' ? cfg.lockMap : '';
+      if (!map || !S.drops[map]) return { skip: '沒有設定掛機地圖' };
+      const mapName = (S.maps[map] && S.maps[map].name) || map;
+      const set = new Set();
+      for (const k of ['hpPotion', 'spPotion', 'buffPotion', 'cureItems', 'restock', 'townBuy', 'autoSell', 'autoStorage', 'lootPriority', 'autoDiscard', 'rarePickup', 'lootFilter']) idsIn(cfg[k], set);
+      const st = cfg.autoStorage && typeof cfg.autoStorage === 'object' ? cfg.autoStorage : { enabled: false, abovePercent: 70, items: [] };
+      const lp = cfg.lootPriority && typeof cfg.lootPriority === 'object' ? cfg.lootPriority : null;
+      const sell = Array.isArray(cfg.autoSell) ? [...cfg.autoSell] : [];
+      const store = Array.isArray(st.items) ? [...st.items] : [];
+      const pick = lp && Array.isArray(lp.items) ? [...lp.items] : [];
+      const n = { pick: 0, store: 0, sell: 0, noSell: 0 };
+      for (const iid of S.drops[map]) {
+        if (set.has(iid)) continue;
+        const def = S.items.get(iid);
+        if (!def) continue;
+        let act = rule[catOf(def.category)];
+        if (act === 'valuable') act = def.category === 'card' || def.sell >= vmin ? 'pickStore' : 'keep';
+        if (act === 'keep') continue;
+        if (act === 'sell' || act === 'pickSell') {
+          if (def.noSell) { n.noSell++; continue; }
+          sell.push(iid); n.sell++;
+        } else { store.push(iid); n.store++; }
+        if (act === 'pickStore' || act === 'pickSell') { pick.push(iid); n.pick++; }
+      }
+      if (!n.store && !n.sell) return { skip: `${mapName}：沒有要新設定的道具` + (n.noSell ? `（${n.noSell} 種不可販售，略過）` : '') };
+      const patch = {};
+      if (n.sell) patch.autoSell = sell;
+      if (n.store) patch.autoStorage = Object.assign({}, st, { items: store, enabled: !!st.enabled && store.length > 0 });
+      if (n.pick) patch.lootPriority = Object.assign({}, lp && lp.rare ? { rare: true } : {}, { items: pick });
+      const parts = [];
+      if (n.store) parts.push(`存倉 ${n.store} 種`);
+      if (n.sell) parts.push(`回城賣 ${n.sell} 種`);
+      if (n.pick) parts.push(`其中優先撿取 ${n.pick} 種`);
+      let note = `${mapName}：` + parts.join('、');
+      if (n.noSell) note += `（${n.noSell} 種不可販售，略過）`;
+      if (n.store && !st.enabled) note += '（回城存倉目前沒有開啟，要到掛機設定「回城與負重」勾選）';
+      return { patch, note };
+    });
+  }
+
+  // ── v0.27.64 配置檔 → 全角色（使用者要求）：和遊戲「配置檔」的另存（profileSave：名稱＋整套設定）與套用（profileApply：名稱）相同 ──
+  const PROFILE_MAX = 10;
+  const validProfileName = (n) => typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 20;
+  async function mySnapshot(name) {
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    if (Number(g && g.characterId) !== id || !g.snapshot) throw new ApiError('NO_SNAPSHOT', '讀不到角色資料');
+    const list = Array.isArray(g.snapshot.profiles) ? g.snapshot.profiles : Array.isArray(g.profiles) ? g.profiles : [];
+    return { id, snap: g.snapshot, profiles: list };
+  }
+  // 讀這隻角色已存的配置（回傳整套設定，交給其他視窗用）
+  async function profileGet(name, profile) {
+    if (!validProfileName(profile)) throw new ApiError('BAD_COMMAND', '配置名稱不正確');
+    const { profiles: list } = await mySnapshot(name);
+    const hit = list.find((x) => x && x.name === profile.trim());
+    if (!hit || !hit.config || typeof hit.config !== 'object' || Array.isArray(hit.config)) throw new ApiError('NO_PROFILE', `這隻角色沒有配置「${profile.trim()}」`);
+    const text = JSON.stringify(hit.config);
+    if (text.length > 300000) throw new ApiError('TOO_BIG', '配置太大');
+    return { ok: true, profile: hit.name, config: hit.config };
+  }
+  // 把配置存到這隻角色（同名就覆寫）再套用
+  async function profilePush(name, profile, config) {
+    if (!validProfileName(profile)) throw new ApiError('BAD_COMMAND', '配置名稱不正確');
+    if (!config || typeof config !== 'object' || Array.isArray(config) || JSON.stringify(config).length > 300000) throw new ApiError('BAD_COMMAND', '配置內容不正確');
+    const pname = profile.trim();
+    const { id, profiles: list } = await mySnapshot(name);
+    const exists = list.some((x) => x && x.name === pname);
+    if (!exists && list.length >= PROFILE_MAX) throw new ApiError('PROFILE_FULL', `配置已滿 ${PROFILE_MAX} 個，請先刪掉一個`);
+    const send = (command) => req('POST', `/api/characters/${id}/commands`, { commandId: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random(), command });
+    await send({ type: 'profileSave', name: pname, config });
+    await send({ type: 'profileApply', name: pname });
+    delete S.cache.overview;
+    return { ok: true, replaced: exists };
+  }
+
+  const who = a.id != null ? { id: a.id, name: a.name } : a.name;
+  const tasks = {
+    roster: () => roster(!!a.force),
+    profileGet: () => profileGet(who, a.profile),
+    mapItems: () => mapItems(who, a.rules, a.valueMin),
+    profilePush: () => profilePush(who, a.profile, a.config),
+    itemSet: () => itemSet(who, a.itemId, a.itemName, a.display, a.action),
+    lockMap: () => lockMap(who, a.mapId),
+    brief: () => brief(who, !!a.force, !!a.live).then((b) => Object.assign({ ok: true }, b)),
+    command: () => command(who, a.command),
+  };
+
+  if (op === 'begin') {
+    const run = tasks[a.task];
+    if (!run) return fail('未知的工作');
+    const id = 'j' + (++S.seq);
+    S.jobs[id] = { state: 'pending', at: Date.now() };
+    run().then((res) => { S.jobs[id] = { state: 'done', res }; },
+      (e) => { S.jobs[id] = { state: 'done', res: fail(e && e.message ? String(e.message).slice(0, 160) : '失敗', { code: e && e.code ? String(e.code) : 'ERROR' }) }; });
+    return { ok: true, job: id };
+  }
+  if (op === 'poll') {
+    const j = S.jobs[a.job];
+    if (!j) return fail('找不到這件工作');
+    if (j.state !== 'done') return { ok: true, state: 'pending' };
+    delete S.jobs[a.job];
+    return Object.assign({ state: 'done' }, j.res);
+  }
+  return fail('未知的操作');
+})
+);
+  window.__pqCharName = () => (
+(() => {
+  try {
+    if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return null;
+    const body = document.body;
+    if (!body) return null;
+    const lv = /Base\s*Lv/i;
+    const visible = (el) => !!el && el.getClientRects().length > 0;
+    // 快捷鍵提示、按鈕（含頭像按鈕、關閉鈕）、分頁、選單、裝飾文字都不是名稱
+    const skipped = (el) => !el || !!el.closest('kbd,button,[role="tab"],[role="tablist"],[aria-hidden="true"],nav');
+    const titles = new Map([['基本資料', 0], ['角色', 1]]);   // 新版介面優先讀「基本資料」
+    const finder = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    // 找出所有「基本資料」「角色」標題，選擇包含 Base Lv. 的最小面板（避免誤抓導覽列上的「角色」連結）
+    let best = null;
+    let header;
+    while ((header = finder.nextNode())) {
+      const title = header.nodeValue.trim();
+      if (!titles.has(title) || !visible(header.parentElement) || skipped(header.parentElement)) continue;
+      if (header.parentElement.closest('.ui2-float')) continue;   // 浮動的「角色」視窗：內容是裝備／分頁，不是名稱
+      const rank = titles.get(title);
+      let box = header.parentElement;
+      for (let depth = 0; box && depth < 6 && !lv.test(box.textContent || ''); depth++) box = box.parentElement;
+      if (!box || !lv.test(box.textContent || '')) continue;
+      const size = (box.textContent || '').length;
+      if (size > 3000) continue;
+      if (!best || rank < best.rank || (rank === best.rank && size < best.size)) best = { header, box, size, rank };
+    }
+    if (!best) return null;
+    const walker = document.createTreeWalker(best.box, NodeFilter.SHOW_TEXT);
+    walker.currentNode = best.header;
+    // 轉生標記：「★」「★2」「★ 2」或星星與數字分開的文字；名稱是標記之後的第一段文字
+    const star = /^[\u2605\u2606\u2B50]+\s*(\d{1,3})?\s*(.*)$/;
+    // 名稱必須在轉生標記的同一個名稱元素內（標記所在元素的上一層，且不含 Base Lv.），不會跳到職業等其他欄位
+    let node, afterStar = false, rebirth = null, scope = null;
+    while ((node = walker.nextNode())) {
+      let text = node.nodeValue.replace(/\s+/g, ' ').trim();
+      if (!text || !visible(node.parentElement) || skipped(node.parentElement)) continue;
+      if (/^Alt\s*\+/i.test(text)) continue;
+      if (scope && !scope.contains(node)) return null;
+      if (lv.test(text) || titles.has(text)) return null;
+      if (afterStar && /^\d{1,3}$/.test(text)) { rebirth = parseInt(text, 10); afterStar = false; continue; }
+      const m = scope ? null : star.exec(text);
+      if (m) {
+        if (m[1]) rebirth = parseInt(m[1], 10); else { afterStar = true; rebirth = 1; }
+        text = m[2].trim();
+        if (!text) {
+          const host = node.parentElement, up = host && host.parentElement;
+          scope = up && up !== best.box && !lv.test(up.textContent || '') ? up : host;
+          continue;
+        }
+      }
+      return { origin: location.origin, name: text.slice(0, 64), rebirth };
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+})()
+);
+  const PLUS = (
+// 手機版加強功能（Android v0.15.0／iOS 腳本 v0.9.0，兩個版本同一份；電腦版 v0.27.35～v0.27.75 的功能改成觸控、直接用遊戲 API）
+//  1. 背包長按選單：本角（卸下裝備、回城賣／存倉／不處理、加入／移出丟棄清單）、→ 全角色（同帳號的角色，可以勾選）
+//  2. 背包複選：選單的「☑ 複選」→ 點物品勾選 → 下方列一起設定
+//  3. 配置檔「→ 全角色」：選好配置後按，勾選角色、確認兩次，存到每隻角色（同名覆寫）並套用
+//  4. 隨地圖自動設定：掛機設定「道具設定」下方；掛機地圖會掉、但還沒設定過的道具照分類設定
+//  5. 存取錢：回到城鎮馬上存／領、每 3 分鐘檢查一次；掛機因為錢不夠被遊戲停下、領到錢後重新開始掛機
+// 設定（存取錢、開關）由 App／腳本面板每次呼叫時帶入；隨地圖自動設定的分類存在這個網站的 localStorage（pqm.plus.mapItems，同一個帳號共用）。
+// 依賴：window.__pqApi（game_api.js：只允許固定的讀取路徑與指令，同一頁兩次請求至少隔 0.7 秒）、window.__pqCharName（character_name.js，選用）。
+// 只在 https://playpq.com 的最上層頁面；不讀 Cookie、不碰登入表單；道具與配置都用遊戲 API 改（帶設定版本號，不會蓋掉別處的修改）。
+((cfg) => {
+  'use strict';
+  if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '' || window.top !== window) return false;
+  const P = window.__pqPlus || (window.__pqPlus = {
+    cfg: { itemMenu: true, profileAll: true, mapItems: true, bankAuto: false, bankKeep: 500000, bankBelow: 0 },
+    jobs: {}, seq: 0, logs: [], me: { id: null, name: null },
+  });
+  if (cfg && typeof cfg === 'object') {
+    for (const k of ['itemMenu', 'profileAll', 'mapItems', 'bankAuto']) if (typeof cfg[k] === 'boolean') P.cfg[k] = cfg[k];
+    for (const k of ['bankKeep', 'bankBelow']) if (Number.isSafeInteger(cfg[k]) && cfg[k] >= 0 && cfg[k] <= 1e12) P.cfg[k] = cfg[k];
+  }
+  if (P.installed) { if (P.onCfg) P.onCfg(); return true; }
+  P.installed = true;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const press = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const night = () => document.documentElement.classList.contains('night');
+  const fmt = (n) => Number(n).toLocaleString('en-US');
+  const MARK = 'data-pq-plus';
+  function el(tag, css, text) {
+    const e = document.createElement(tag);
+    e.setAttribute(MARK, '1');
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function log(text) {
+    P.logs.push({ at: Date.now(), text: String(text).slice(0, 200) });
+    if (P.logs.length > 30) P.logs.splice(0, P.logs.length - 30);
+  }
+
+  // ───────── 目前角色：網站自己送出的進入請求網址（只讀資源載入紀錄）；讀不到時用畫面上的名稱 ─────────
+  const ENTER = /^https:\/\/playpq\.com\/api\/characters\/(\d{1,12})\?deferCatchup=1$/;
+  const takeEntry = (e) => { const m = e && ENTER.exec(e.name); if (m) P.me.id = Number(m[1]); };
+  try { for (const e of performance.getEntriesByType('resource')) takeEntry(e); } catch (e) { /* ignore */ }
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) takeEntry(e); }).observe({ type: 'resource', buffered: true }); } catch (e) { /* 舊瀏覽器：只用上面讀到的 */ }
+  P.setMe = (id, name) => {
+    if (Number.isSafeInteger(id) && id > 0) P.me.id = id;
+    if (typeof name === 'string' && name.trim()) P.me.name = name.trim().slice(0, 64);
+  };
+  function whoArgs() {
+    let name = P.me.name;
+    try { const r = typeof window.__pqCharName === 'function' ? window.__pqCharName() : null; if (r && typeof r.name === 'string' && r.name) name = r.name; } catch (e) { /* ignore */ }
+    if (!P.me.id && !name) throw new Error('讀不到目前的角色（請先進入角色）');
+    return P.me.id ? { id: P.me.id, name: name || '' } : { name };
+  }
+
+  // ───────── 遊戲 API：開始一件工作再輪詢結果 ─────────
+  async function api(task, args) {
+    const fn = window.__pqApi;
+    if (typeof fn !== 'function') throw new Error('遊戲 API 沒有載入');
+    const b = fn('begin', Object.assign({ task }, args || {}));
+    if (!b || !b.ok) throw Object.assign(new Error((b && b.error) || '頁面沒有回應'), { code: b && b.code });
+    for (let t = 0; t < 90000; t += 150) {
+      await sleep(150);
+      const p = fn('poll', { job: b.job });
+      if (!p) throw new Error('頁面沒有回應');
+      if (!p.ok) throw Object.assign(new Error(p.error || '失敗'), { code: p.code });
+      if (p.state === 'done') return p;
+    }
+    throw new Error('等不到遊戲伺服器回應');
+  }
+  const meApi = (task, args) => api(task, Object.assign(whoArgs(), args || {}));
+  const charApi = (c, task, args) => api(task, Object.assign({ id: c.id, name: c.name }, args || {}));
+
+  // ───────── 介面：提示、對話框（顏色跟著遊戲的日間／夜間） ─────────
+  const theme = () => night()
+    ? { bg: '#1f2533', fg: '#e5e7eb', dim: '#9ca3af', line: '#374151', btn: '#2b3446', accent: '#f59e0b', bad: '#f87171' }
+    : { bg: '#fffbeb', fg: '#1f2a44', dim: '#6b7491', line: '#e5d9b6', btn: '#ffffff', accent: '#d97706', bad: '#c92a2a' };
+  let toastBox = null, toastTimer = 0;
+  function toast(text, bad, ms) {
+    const c = theme();
+    if (!toastBox || !toastBox.isConnected) {
+      toastBox = el('div', 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:2147483300;max-width:92vw;padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.4;box-shadow:0 4px 18px rgba(0,0,0,.3);white-space:pre-wrap');
+      document.body.append(toastBox);
+    }
+    toastBox.style.background = c.bg;
+    toastBox.style.color = bad ? c.bad : c.fg;
+    toastBox.style.border = '1px solid ' + c.accent;
+    toastBox.textContent = text;
+    clearTimeout(toastTimer);
+    if (ms !== 0) toastTimer = setTimeout(() => { if (toastBox) { toastBox.remove(); toastBox = null; } }, ms || 4000);
+  }
+  function button(text, onClick, opts) {
+    const c = theme();
+    opts = opts || {};
+    const b = el('button', `display:block;width:100%;min-height:40px;margin:4px 0;padding:8px 12px;border:1px solid ${c.line};border-radius:8px;background:${opts.primary ? c.accent : c.btn};color:${opts.primary ? '#fff' : opts.danger ? c.bad : c.fg};font:inherit;font-size:14px;text-align:left;cursor:pointer`, text);
+    b.type = 'button';
+    if (opts.disabled) { b.disabled = true; b.style.opacity = '.45'; }
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!b.disabled) onClick(); });
+    return b;
+  }
+  let openModal = null;
+  function modal(title) {
+    if (openModal) openModal.close();
+    const c = theme();
+    const overlay = el('div', 'position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px');
+    const panel = el('div', `width:min(420px,94vw);max-height:84vh;overflow:auto;-webkit-overflow-scrolling:touch;padding:12px 14px;border:1px solid ${c.accent};border-radius:12px;background:${c.bg};color:${c.fg};font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.45)`);
+    panel.append(el('div', `font-weight:bold;font-size:15px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid ${c.line}`, title));
+    const body = el('div', '');
+    panel.append(body);
+    overlay.append(panel);
+    const m = {
+      body, panel,
+      note: (text, bad) => { body.append(el('div', `font-size:12px;color:${bad ? c.bad : c.dim};margin:4px 0;white-space:pre-wrap`, text)); },
+      section: (text) => { body.append(el('div', `font-size:12px;font-weight:bold;color:${c.dim};margin:10px 0 2px`, text)); },
+      add: (node) => { body.append(node); return node; },
+      close: () => { overlay.remove(); if (openModal === m) openModal = null; if (m.onClose) m.onClose(); },
+    };
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) m.close(); });
+    document.body.append(overlay);
+    openModal = m;
+    return m;
+  }
+  function ask(title, text, okText, danger) {
+    return new Promise((resolve) => {
+      const m = modal(title);
+      let done = false;
+      m.note(text);
+      m.add(button(okText || '確定', () => { done = true; m.close(); resolve(true); }, { primary: !danger, danger }));
+      m.add(button('取消', () => m.close()));
+      m.onClose = () => { if (!done) resolve(false); };
+    });
+  }
+  // 勾選同帳號的角色（預設全選）；回傳 [{id,name}] 或 null（取消）
+  async function pickChars(title, note, okText) {
+    toast('讀取帳號角色清單…', false, 0);
+    let list;
+    try { list = (await api('roster', { force: true })).characters || []; }
+    catch (e) { toast('讀不到角色清單：' + e.message, true); return null; }
+    if (toastBox) { toastBox.remove(); toastBox = null; }
+    if (!list.length) { toast('帳號裡沒有角色', true); return null; }
+    return new Promise((resolve) => {
+      const m = modal(title);
+      let done = false;
+      if (note) m.note(note);
+      const boxes = list.map((ch) => {
+        const row = el('label', 'display:flex;align-items:center;gap:8px;min-height:36px;padding:2px 0');
+        const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.style.cssText = 'width:20px;height:20px';
+        const me = (P.me.id && ch.id === P.me.id) ? '（目前角色）' : '';
+        row.append(cb, el('span', '', `${ch.name}${me}　Lv.${ch.baseLv ?? '?'} ${ch.job || ''}${ch.map ? '・' + ch.map : ''}`));
+        m.add(row);
+        return cb;
+      });
+      const allRow = el('div', 'display:flex;gap:8px');
+      const all = button('全選', () => boxes.forEach((b) => { b.checked = true; }));
+      const none = button('全部取消', () => boxes.forEach((b) => { b.checked = false; }));
+      all.style.textAlign = none.style.textAlign = 'center';
+      allRow.append(all, none);
+      m.add(allRow);
+      m.add(button(okText || '下一步', () => {
+        const chosen = list.filter((_, i) => boxes[i].checked);
+        if (!chosen.length) { toast('請至少勾選一隻角色', true); return; }
+        done = true; m.close(); resolve(chosen);
+      }, { primary: true }));
+      m.add(button('取消', () => m.close()));
+      m.onClose = () => { if (!done) resolve(null); };
+    });
+  }
+  function report(title, lines, bad) {
+    const m = modal(title);
+    m.note(lines.join('\n'), bad);
+    m.add(button('關閉', () => m.close(), { primary: true }));
+  }
+
+  // ───────── 1、2 背包長按選單／複選 ─────────
+  const ITEM_IMG = 'img[src*="/client/item/"]';
+  function isInvTable(table) {
+    if (!table || !table.tHead) return false;
+    const th = [...table.tHead.querySelectorAll('th')].map((x) => x.textContent.trim());
+    return th.includes('回城賣') && th.includes('存倉') && th.includes('數量');
+  }
+  // 背包：傳統介面的表格（表頭有回城賣／存倉／數量），新版介面的「道具」清單或格子
+  function itemRow(t) {
+    if (!(t instanceof Element) || t.closest('input,select,textarea,[' + MARK + ']')) return null;
+    const row = t.closest('tbody tr, [role="option"], [role="gridcell"], li');
+    if (!row || row.querySelectorAll(ITEM_IMG).length !== 1) return null;
+    const table = row.closest('table');
+    if (table ? !isInvTable(table) : !row.closest('[role="listbox"][aria-label="道具"],[role="group"][aria-label="道具"],[role="grid"][aria-label="道具"]')) return null;
+    return row;
+  }
+  function rowItem(row) {
+    const img = row.querySelector(ITEM_IMG);
+    const m = img ? /\/client\/item\/(\d{1,7})\.png/.exec(img.getAttribute('src') || '') : null;
+    const b = [...row.querySelectorAll('button')].find((x) => norm(x.textContent));
+    const label = b ? norm(b.textContent) : norm(img && img.getAttribute('alt')) || norm(row.getAttribute('aria-label')) || norm(row.textContent).slice(0, 40);
+    const display = label.replace(/^\+\d+\s*/, '');
+    return { itemId: m ? Number(m[1]) : null, itemName: display.replace(/\s*\[\d+\]\s*$/, ''), display, label };
+  }
+  // 遊戲畫面不讓設定回城處理的：裝備中、受保護（上鎖、收藏…）
+  function blocked(row) {
+    if (row.querySelector('span[title="裝備中"]')) return '裝備中';
+    const g = [...row.querySelectorAll('span[aria-label][title]')].find((s) => (s.getAttribute('title') || '').includes('不能'));
+    return g ? '受保護：' + g.getAttribute('aria-label') : null;
+  }
+  const ACT_TEXT = { sell: '回城賣', store: '存倉', none: '回城不處理', discard: '加入丟棄清單', undiscard: '移出丟棄清單', clear: '清除道具設定' };
+
+  async function selfAct(row, action) {
+    const it = rowItem(row);
+    const why = ['sell', 'store', 'none'].includes(action) ? blocked(row) : null;
+    if (why) { toast(`${it.label}：${why}，遊戲不讓設定回城處理`, true); return; }
+    toast(`${it.label}：${ACT_TEXT[action]}…`, false, 0);
+    try {
+      const r = await meApi('itemSet', { itemId: it.itemId, itemName: it.itemName, display: it.display, action });
+      toast(`${r.item || it.label}：${r.note || (r.changed ? '已設定' : '不用改')}`, false);
+      log(`${r.item || it.label}：${r.note || ''}`);
+    } catch (e) { toast(`${it.label}：${e.message}`, true, 8000); }
+  }
+  // 卸下裝備：點這一列，再按物品資訊裡遊戲自己的「卸下」
+  function unequipBtn() {
+    const b = [...document.querySelectorAll('button.xp-btn')].filter((x) => visible(x) && norm(x.textContent) === '卸下' && !x.classList.contains('small') && !x.hasAttribute('aria-label'));
+    return b.length === 1 ? b[0] : null;
+  }
+  async function unequip(row) {
+    if (row.getAttribute('aria-selected') !== 'true') press(row);
+    for (let t = 0; t < 3000; t += 100) {
+      const b = unequipBtn();
+      if (b) { press(b); toast('已按「卸下」'); return; }
+      await sleep(100);
+    }
+    toast('找不到物品資訊的「卸下」按鈕（遊戲畫面可能太窄，物品資訊沒有顯示）', true, 8000);
+  }
+  async function allAct(row, action) {
+    const it = rowItem(row);
+    const chars = await pickChars(`「${it.label}」${ACT_TEXT[action]} → 全角色`,
+      '用遊戲 API 把這件加進每隻勾選角色的道具設定（背包沒有的也可以；只改這個道具，帶設定版本號不會蓋掉別的設定）。卡片或有洞的裝備不會加入丟棄清單；設了補給的不設回城賣。', '開始');
+    if (!chars) return;
+    const lines = [];
+    let done = 0, skipped = 0, failed = 0;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      toast(`「${it.label}」${ACT_TEXT[action]} → 全角色：處理中 ${i + 1}/${chars.length}（${ch.name}）…`, false, 0);
+      try {
+        const r = await charApi(ch, 'itemSet', { itemId: it.itemId, itemName: it.itemName, display: it.display, action });
+        if (r.changed) done++; else skipped++;
+        lines.push(`${ch.name}：${r.note || (r.changed ? '已設定' : '不用改')}`);
+      } catch (e) { failed++; lines.push(`${ch.name}：失敗（${e.message}）`); }
+    }
+    if (toastBox) { toastBox.remove(); toastBox = null; }
+    const head = `完成 ${done} 隻、不用改 ${skipped} 隻` + (failed ? `、失敗 ${failed} 隻` : '');
+    log(`「${it.label}」${ACT_TEXT[action]} → 全角色：${head}`);
+    report(`「${it.label}」${ACT_TEXT[action]} → 全角色`, [head, ''].concat(lines), failed > 0);
+  }
+
+  function itemMenu(row) {
+    const it = rowItem(row);
+    const m = modal(it.label || '（讀不到名稱）');
+    const why = blocked(row);
+    if (why) m.note(why + '：回城處理不能設定');
+    m.section('本角（目前角色）');
+    if (row.querySelector('span[title="裝備中"]')) m.add(button('📤 卸下裝備', () => { m.close(); unequip(row); }));
+    m.add(button('💰 設為「回城賣」', () => { m.close(); selfAct(row, 'sell'); }, { disabled: !!why }));
+    m.add(button('📦 設為「存倉」', () => { m.close(); selfAct(row, 'store'); }, { disabled: !!why }));
+    m.add(button('⭕ 設為「回城不處理」', () => { m.close(); selfAct(row, 'none'); }, { disabled: !!why }));
+    m.add(button('🗑️ 加入「丟棄清單」', () => { m.close(); selfAct(row, 'discard'); }, { danger: true }));
+    m.add(button('↩ 移出丟棄清單', () => { m.close(); selfAct(row, 'undiscard'); }));
+    m.add(button('☑ 複選（點選多個物品一起設定）', () => { m.close(); startPick(row); }));
+    m.section('→ 全角色（這個帳號，可以勾選）');
+    m.add(button('🗑️ 加入「丟棄清單」→ 全角色', () => { m.close(); allAct(row, 'discard'); }, { danger: true }));
+    m.add(button('💰 加入「回城賣出」→ 全角色', () => { m.close(); allAct(row, 'sell'); }));
+    m.add(button('📦 加入「自動存倉」→ 全角色', () => { m.close(); allAct(row, 'store'); }));
+    m.add(button('🧹 從全角色清除此道具設定', () => { m.close(); allAct(row, 'clear'); }));
+    m.note('改的是掛機設定的道具設定（和遊戲物品資訊的按鈕相同）。遊戲畫面如果還開著掛機設定，請重新打開再看。');
+    m.add(button('關閉', () => m.close()));
+  }
+
+  // 複選：點物品加選／取消；下方列一起設定（只動目前角色）
+  const PICK = 'data-pq-plus-pick';
+  let picking = false, pickBar = null, pickInfo = null, pickBusy = false;
+  const picked = () => [...document.querySelectorAll('[' + PICK + ']')].filter((r) => itemRow(r.querySelector(ITEM_IMG) || r));
+  function mark(row, on) {
+    if (on) { row.setAttribute(PICK, '1'); row.style.outline = '2px solid #f59e0b'; row.style.outlineOffset = '-2px'; row.style.background = 'rgba(245,158,11,0.18)'; }
+    else { row.removeAttribute(PICK); row.style.outline = ''; row.style.background = ''; }
+  }
+  function startPick(first) {
+    picking = true;
+    swallowUntil = 0;
+    if (first) mark(first, true);
+    showPickBar();
+  }
+  function endPick() {
+    picking = false;
+    for (const r of document.querySelectorAll('[' + PICK + ']')) mark(r, false);
+    if (pickBar) { pickBar.remove(); pickBar = null; }
+  }
+  function showPickBar() {
+    const c = theme();
+    if (!pickBar || !pickBar.isConnected) {
+      pickBar = el('div', 'position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:2147483400;padding:8px;border-radius:12px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.35)');
+      pickInfo = el('div', 'font-weight:bold;margin-bottom:4px');
+      const grid = el('div', 'display:grid;grid-template-columns:repeat(3,1fr);gap:4px');
+      const mk = (text, fn, danger) => { const b = button(text, fn, { danger }); b.style.textAlign = 'center'; b.style.margin = '0'; b.style.fontSize = '13px'; b.style.padding = '6px 4px'; grid.append(b); };
+      mk('💰 回城賣', () => applyPick('sell'));
+      mk('📦 存倉', () => applyPick('store'));
+      mk('⭕ 不處理', () => applyPick('none'));
+      mk('🗑️ 丟棄清單', () => applyPick('discard'), true);
+      mk('↩ 移出丟棄', () => applyPick('undiscard'));
+      mk('✖ 結束複選', () => { if (!pickBusy) endPick(); });
+      pickBar.append(pickInfo, grid);
+      document.body.append(pickBar);
+    }
+    pickBar.style.background = c.bg;
+    pickBar.style.color = c.fg;
+    pickBar.style.border = '1px solid ' + c.accent;
+    if (!pickBusy) pickInfo.textContent = `複選中：已選 ${picked().length} 項（點物品加選／取消）`;
+  }
+  async function applyPick(action) {
+    if (pickBusy) return;
+    const rows = picked();
+    if (!rows.length) { toast('還沒有選物品', true); return; }
+    pickBusy = true;
+    let changed = 0, same = 0;
+    const skipped = [];
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const it = rowItem(rows[i]);
+        pickInfo.textContent = `處理中 ${i + 1}/${rows.length}：${it.label}`;
+        const why = ['sell', 'store', 'none'].includes(action) ? blocked(rows[i]) : null;
+        if (why) { skipped.push(`${it.label}（${why}）`); continue; }
+        try {
+          const r = await meApi('itemSet', { itemId: it.itemId, itemName: it.itemName, display: it.display, action });
+          if (r.changed) changed++; else same++;
+        } catch (e) { skipped.push(`${it.label}（${e.message}）`); }
+      }
+    } finally { pickBusy = false; }
+    const text = `${ACT_TEXT[action]}：改了 ${changed} 項、原本就是 ${same} 項` + (skipped.length ? `；略過 ${skipped.length} 項：${skipped.slice(0, 6).join('、')}${skipped.length > 6 ? '…' : ''}` : '');
+    log(text);
+    endPick();
+    toast(text, skipped.length > 0, skipped.length ? 10000 : 4000);
+  }
+
+  // 長按偵測（Android 長按會送 contextmenu，iPhone 不一定，所以自己算時間）
+  const LONG_MS = 550;
+  let lp = null, swallowUntil = 0;
+  const cancelLp = () => { if (lp) { clearTimeout(lp.timer); lp = null; } };
+  document.addEventListener('touchstart', (e) => {
+    if (!P.cfg.itemMenu || picking || e.touches.length !== 1) { cancelLp(); return; }
+    const row = itemRow(e.target);
+    if (!row) return;
+    const t = e.touches[0];
+    cancelLp();
+    lp = { x: t.clientX, y: t.clientY, timer: setTimeout(() => { lp = null; swallowUntil = Date.now() + 800; itemMenu(row); }, LONG_MS) };
+  }, { capture: true, passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!lp) return;
+    const t = e.touches[0];
+    if (!t || Math.abs(t.clientX - lp.x) > 10 || Math.abs(t.clientY - lp.y) > 10) cancelLp();
+  }, { capture: true, passive: true });
+  for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, cancelLp, { capture: true, passive: true });
+  document.addEventListener('contextmenu', (e) => {
+    if (!P.cfg.itemMenu) return;
+    const row = itemRow(e.target);
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (Date.now() < swallowUntil || picking) return;   // 已經用長按打開了
+    swallowUntil = Date.now() + 800;
+    cancelLp();
+    itemMenu(row);
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (Date.now() < swallowUntil && itemRow(e.target)) { swallowUntil = 0; e.preventDefault(); e.stopPropagation(); return; }   // 長按放開時的那一次點擊不要當成點選
+    if (!picking || pickBusy) return;
+    const row = itemRow(e.target);
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    mark(row, !row.hasAttribute(PICK));
+    showPickBar();
+  }, true);
+  (() => {
+    const st = el('style');
+    st.textContent = 'tr:has(> td img[src*="/client/item/"]),[role="option"]:has(img[src*="/client/item/"]),[role="gridcell"]:has(img[src*="/client/item/"]){-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}img[src*="/client/item/"]{-webkit-touch-callout:none}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
+  // ───────── 3 配置檔「→ 全角色」 ─────────
+  const PBTN = 'data-pq-plus-profile';
+  async function profileAll(select) {
+    const profile = norm(select.value).slice(0, 20);
+    if (!profile) { toast('請先在「選擇配置」選一個配置', true); return; }
+    const chars = await pickChars(`配置「${profile}」→ 全角色（第 1 次確認）`,
+      '勾選要套用的角色：把目前角色的這個配置存到每隻勾選的角色（同名會覆寫）並套用。轉生後重新設定很方便。', '下一步');
+    if (!chars) return;
+    if (!await ask('配置 → 全角色（第 2 次確認）', `確定要把配置「${profile}」存到這 ${chars.length} 隻角色並套用嗎？\n${chars.map((c) => c.name).join('、')}\n\n套用後這些角色的掛機設定會變成這個配置的內容。`, '套用', true)) return;
+    toast(`讀取配置「${profile}」…`, false, 0);
+    let config;
+    try { config = (await meApi('profileGet', { profile })).config; }
+    catch (e) { toast(`讀不到配置「${profile}」：${e.message}`, true, 8000); return; }
+    const lines = [];
+    let done = 0, failed = 0;
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      toast(`配置「${profile}」→ 全角色：處理中 ${i + 1}/${chars.length}（${ch.name}）…`, false, 0);
+      try {
+        const r = await charApi(ch, 'profilePush', { profile, config });
+        done++;
+        lines.push(`${ch.name}：已${r.replaced ? '覆寫' : '存入'}並套用`);
+      } catch (e) { failed++; lines.push(`${ch.name}：失敗（${e.message}）`); }
+    }
+    if (toastBox) { toastBox.remove(); toastBox = null; }
+    const head = `完成 ${done} 隻` + (failed ? `、失敗 ${failed} 隻` : '');
+    log(`配置「${profile}」→ 全角色：${head}`);
+    report(`配置「${profile}」→ 全角色`, [head, ''].concat(lines), failed > 0);
+  }
+  function scanProfile() {
+    for (const s of document.querySelectorAll('select[aria-label="選擇配置"]')) {
+      const row = s.parentElement;
+      const old = row && row.querySelector('[' + PBTN + ']');
+      if (!P.cfg.profileAll) { if (old) old.remove(); continue; }
+      if (!row || old) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'xp-btn';
+      b.setAttribute(PBTN, '1');
+      b.setAttribute(MARK, '1');
+      b.textContent = '→ 全角色';
+      b.title = '把選好的配置存到同帳號勾選的角色（同名覆寫）並套用；會確認兩次';
+      b.addEventListener('click', (e) => { e.preventDefault(); profileAll(s); });
+      row.appendChild(b);
+    }
+  }
+
+  // ───────── 4 隨地圖自動設定 ─────────
+  const MI_KEY = 'pqm.plus.mapItems';
+  const CATS = [['consumable', '消耗品'], ['equipment', '裝備'], ['card', '卡片'], ['junk', '雜物'], ['other', '其他']];
+  const ACTS = [['keep', '保留原設定'], ['pickStore', '優先撿取＋存倉'], ['store', '全部存倉'], ['sell', '回城賣'], ['pickSell', '優先撿取＋回城賣'], ['valuable', '僅貴重物優先撿取＋存倉']];
+  function miLoad() {
+    try { const v = JSON.parse(localStorage.getItem(MI_KEY) || 'null'); if (v && typeof v === 'object') return { auto: !!v.auto, valueMin: Number.isSafeInteger(v.valueMin) ? v.valueMin : 1000, rules: v.rules && typeof v.rules === 'object' ? v.rules : {} }; }
+    catch (e) { /* ignore */ }
+    return { auto: false, valueMin: 1000, rules: {} };
+  }
+  let mi = miLoad();
+  const miSave = () => { try { localStorage.setItem(MI_KEY, JSON.stringify(mi)); } catch (e) { /* 私密瀏覽：只在這次有效 */ } };
+  let miBusy = false;
+  async function miApply(auto) {
+    if (miBusy) return;
+    if (CATS.every(([k]) => !mi.rules[k] || mi.rules[k] === 'keep')) { if (!auto) toast('每個分類都是「保留原設定」，沒有要設定的', true); return; }
+    miBusy = true;
+    if (!auto) toast('隨地圖自動設定：設定本圖掉落物…', false, 0);
+    try {
+      const r = await meApi('mapItems', { rules: mi.rules, valueMin: mi.valueMin });
+      const text = '📦 隨地圖自動設定：' + (r.note || (r.changed ? '已設定' : '不用改'));
+      log(text);
+      if (!auto || r.changed) toast(text, false, 6000);
+    } catch (e) { log('📦 隨地圖自動設定失敗：' + e.message); toast('📦 隨地圖自動設定失敗：' + e.message, true, 8000); }
+    finally { miBusy = false; }
+  }
+  const MIBOX = 'data-pq-plus-map-items';
+  function miBuild() {
+    const box = document.createElement('div');
+    box.setAttribute(MIBOX, '1');
+    box.setAttribute(MARK, '1');
+    box.className = 'mt-1 grid gap-1 text-[12px]';
+    box.style.cssText = 'border:1px solid var(--border,#aac);border-left:4px solid #1f4fa3;padding:6px 8px';
+    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const head = mk('label', 'flex items-center gap-1 font-bold');
+    const auto = mk('input'); auto.type = 'checkbox'; auto.checked = mi.auto;
+    auto.addEventListener('change', () => { mi.auto = auto.checked; miSave(); });
+    head.append(auto, '隨地圖自動設定（換掛機地圖時自動做）');
+    box.append(head);
+    for (const [k, label] of CATS) {
+      const row = mk('div', 'flex items-center gap-2');
+      const lb = mk('span', '', label); lb.style.minWidth = '4em';
+      const sel = mk('select', 'xp-input flex-1');
+      sel.setAttribute('aria-label', '隨地圖自動設定：' + label);
+      for (const [v, t] of ACTS) { const o = mk('option', '', t); o.value = v; sel.append(o); }
+      sel.value = mi.rules[k] || 'keep';
+      sel.addEventListener('change', () => { mi.rules = Object.assign({}, mi.rules, { [k]: sel.value }); miSave(); });
+      row.append(lb, sel);
+      box.append(row);
+    }
+    const vrow = mk('div', 'flex flex-wrap items-center gap-2');
+    const vin = mk('input', 'xp-input w-28'); vin.type = 'number'; vin.min = '0'; vin.step = '100'; vin.value = String(mi.valueMin);
+    vin.addEventListener('change', () => { const n = Math.max(0, Math.min(1e9, Math.floor(Number(vin.value) || 0))); vin.value = String(n); mi.valueMin = n; miSave(); });
+    const btn = mk('button', 'xp-btn small', '立即套用本圖');
+    btn.type = 'button';
+    btn.addEventListener('click', (e) => { e.preventDefault(); miApply(false); });
+    vrow.append('貴重物＝卡片，或賣價至少', vin, 'Zeny', btn);
+    box.append(vrow);
+    box.append(mk('div', 'text-[11px] text-[var(--text-dim)]', '只設定本圖掉落中還沒設定的道具（已在自動使用、補給、回城賣、存倉、優先撿、丟棄清單的不動）。雜物＝遊戲分類的「材料」。同一個帳號的角色共用這組分類。'));
+    return box;
+  }
+  function scanMapItems() {
+    const group = document.querySelector('[role="group"][aria-label="道具設定的複製與匯出匯入"]');
+    const old = document.querySelector('[' + MIBOX + ']');
+    if (!P.cfg.mapItems || !group || !group.parentElement) { if (old && !P.cfg.mapItems) old.remove(); return; }
+    if (group.nextElementSibling && group.nextElementSibling.hasAttribute(MIBOX)) return;
+    if (old) old.remove();
+    group.after(miBuild());
+  }
+
+  // ───────── 5 存取錢（電腦版 ZenyBank.BalanceAsync 同一套規則） ─────────
+  let bankBusy = false, lastBankAt = 0;
+  async function balance() {
+    const keep0 = P.cfg.bankKeep, below = P.cfg.bankBelow;
+    const b = await meApi('brief', { live: true, force: false });
+    const zeny = Number.isSafeInteger(b.zeny) ? b.zeny : null;
+    if (zeny == null) return { done: false, skipped: false, message: '讀不到身上的 Zeny' };
+    const keep = Math.max(Math.max(0, keep0), below > 0 ? below : 0);   // 「低於多少就領」比保留高時以較高的為準
+    const withdraw = below > 0 && zeny < below;
+    if (zeny <= keep && !withdraw) return { done: false, skipped: true, message: below > 0 ? `身上 ${fmt(zeny)}，在 ${fmt(Math.min(below, keep))}～${fmt(keep)} 之間，不用存也不用領` : `身上 ${fmt(zeny)}，沒有超過保留的 ${fmt(keep)}` };
+    if (b.town !== true) return { done: false, skipped: true, message: `在【${b.map || '?'}】，不是城鎮，沒有存` };
+    if (b.dead) return { done: false, skipped: true, message: '角色死亡中，沒有存' };
+    const fee = Number.isSafeInteger(b.fee) ? b.fee : 0;
+    if (withdraw) {
+      const store = Number.isSafeInteger(b.storageZeny) ? b.storageZeny : 0;
+      const take = Math.min(Math.max(0, store), Math.max(0, keep - zeny + fee));
+      if (take <= fee) return { done: false, skipped: true, message: store <= fee ? '倉庫裡沒有錢可以領' : '不用領' };
+      const wd = await meApi('command', { command: { type: 'storageZeny', action: 'withdraw', amount: take } });
+      const now = Number.isSafeInteger(wd.zeny) ? wd.zeny : null;
+      let msg = now != null && now > zeny ? `已從倉庫領 ${fmt(take)}（倉庫費 ${fmt(fee)}），身上 ${fmt(now)}` : `已送出從倉庫領 ${fmt(take)}（還沒確認到身上變多）`;
+      if (b.moneyStop && now != null && now > zeny) {
+        try { await meApi('command', { command: { type: 'start' } }); msg += '；掛機因為錢不夠被遊戲停下了，已重新開始掛機'; }
+        catch (e) { msg += '；重新開始掛機失敗：' + e.message; }
+      }
+      return { done: true, skipped: false, message: msg };
+    }
+    const amount = Math.max(0, zeny - keep - fee);
+    if (amount <= 0) return { done: false, skipped: true, message: `身上 ${fmt(zeny)}，扣掉保留與倉庫費後不用存` };
+    const dep = await meApi('command', { command: { type: 'storageZeny', action: 'deposit', amount } });
+    const left = Number.isSafeInteger(dep.zeny) ? dep.zeny : null;
+    return { done: true, skipped: false, message: left != null && left < zeny ? `已存入 ${fmt(amount)}（倉庫費 ${fmt(fee)}），身上剩 ${fmt(left)}` : `已送出存入 ${fmt(amount)}（還沒確認到身上變少）` };
+  }
+  async function bankOnce(why) {
+    if (bankBusy) return { done: false, skipped: true, message: '正在存取錢' };
+    bankBusy = true;
+    lastBankAt = Date.now();
+    try {
+      const r = await balance();
+      if (r.done || !r.skipped) { log('💰 ' + r.message); if (why) toast('💰 ' + r.message, !r.done && !r.skipped, 6000); }
+      return r;
+    } catch (e) {
+      const r = { done: false, skipped: e && e.code === 'NO_NAME', message: e.message };
+      log('💰 存取錢失敗：' + e.message);
+      return r;
+    } finally { bankBusy = false; }
+  }
+
+  // 狀態列的地圖名稱（電腦版 TownArrival 同一個位置）；每 3 秒讀一次，換地圖時：回到城鎮就存取錢、隨地圖自動設定
+  const MAP_SEL = 'footer.xp-statusbar .xp-statusbar-scroll > span.flex-1';
+  let lastMap = null, lastArrival = 0, lastMiAt = 0;
+  function readMap() {
+    const s = document.querySelector(MAP_SEL);
+    const t = s ? norm(s.textContent) : '';
+    return t && t.length <= 40 ? t : null;
+  }
+  async function watch() {
+    try {
+      const now = Date.now();
+      if (P.cfg.bankAuto || (P.cfg.mapItems && mi.auto)) {
+        const map = readMap();
+        if (map && lastMap && map !== lastMap) {
+          if (P.cfg.bankAuto && now - lastArrival > 20000) { lastArrival = now; bankOnce('arrival'); }   // 不是城鎮的話 balance 自己會略過
+          if (P.cfg.mapItems && mi.auto && now - lastMiAt > 30000) { lastMiAt = now; setTimeout(() => miApply(true), 4000); }
+        }
+        if (map) lastMap = map;
+      } else lastMap = null;
+      if (P.cfg.bankAuto && now - lastBankAt > 3 * 60_000) bankOnce('timer');
+    } catch (e) { /* 下次再試 */ }
+    setTimeout(watch, 3000);
+  }
+  setTimeout(watch, 5000);
+
+  // ───────── App 呼叫：開始一件工作、輪詢結果 ─────────
+  P.begin = (task, args) => {
+    const id = 'p' + (++P.seq);
+    P.jobs[id] = { state: 'pending' };
+    const run = task === 'bank' ? () => bankOnce(null)
+      : task === 'idle' ? async () => {
+        const start = args && args.op === 'start';
+        const b = await meApi('brief', { live: true, force: false });
+        if (start ? b.running : !b.running) return { done: false, skipped: true, message: start ? '原本就在掛機' : '原本就沒有掛機' };
+        await meApi('command', { command: { type: start ? 'start' : 'stop' } });
+        return { done: true, skipped: false, message: start ? '已開始掛機' : '已停止掛機（打完目前的戰鬥就停）' };
+      }
+      : null;
+    if (!run) { delete P.jobs[id]; return { ok: false, error: '未知的工作' }; }
+    run().then((r) => { P.jobs[id] = { state: 'done', r }; }, (e) => { P.jobs[id] = { state: 'done', r: { done: false, skipped: false, message: e && e.message ? String(e.message).slice(0, 160) : '失敗' } }; });
+    return { ok: true, job: id };
+  };
+  P.poll = (id) => {
+    const j = P.jobs[id];
+    if (!j) return { ok: false, error: '找不到這件工作' };
+    if (j.state !== 'done') return { ok: true, state: 'pending' };
+    delete P.jobs[id];
+    return Object.assign({ ok: true, state: 'done' }, j.r);
+  };
+  P.drain = () => { const out = P.logs.slice(); P.logs.length = 0; return out; };
+
+  // 畫面變化時補上按鈕／區塊（停 0.3 秒才檢查一次）
+  function scan() { scanProfile(); scanMapItems(); if (picking) showPickBar(); }
+  P.onCfg = scan;
+  let pending = 0;
+  new MutationObserver(() => { if (pending) return; pending = setTimeout(() => { pending = 0; scan(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true });
+  scan();
+  return true;
+})
+);
+  const plusCfg = () => ({
+    itemMenu: !!store.get('itemMenu', true), profileAll: !!store.get('profileAll', true), mapItems: !!store.get('mapItemsUi', true),
+    bankAuto: !!store.get('bankAuto', false),
+    bankKeep: Math.max(0, Math.floor(Number(store.get('bankKeep', 500000)) || 0)), bankBelow: Math.max(0, Math.floor(Number(store.get('bankBelow', 0)) || 0)),
+  });
+  const pushPlus = () => { try { PLUS(plusCfg()); } catch (e) { /* 出錯不影響本腳本 */ } };
+  // document-start 時可能還沒有 body：等畫面出來再裝
+  if (document.body) pushPlus(); else document.addEventListener('DOMContentLoaded', pushPlus, { once: true });
+  // 在頁面裡開始一件工作（bank 存取錢、idle 開始／停止掛機）再等結果
+  async function plusJob(task, args) {
+    const P = window.__pqPlus;
+    if (!P || typeof P.begin !== 'function') return { done: false, skipped: false, message: '頁面功能還沒載入（請重新整理）' };
+    const b = P.begin(task, args || {});
+    if (!b || !b.ok) return { done: false, skipped: false, message: (b && b.error) || '失敗' };
+    for (let i = 0; i < 600; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const q = P.poll(b.job);
+      if (!q || !q.ok) return { done: false, skipped: false, message: (q && q.error) || '失敗' };
+      if (q.state === 'done') return q;
+    }
+    return { done: false, skipped: false, message: '等不到遊戲伺服器回應' };
+  }
+  // 🖼 遊戲背景圖片（和電腦版、Android 同一套樣式規則；圖片存在這個網站的 localStorage：pqm.bgImage）
+  const BG = (
+// 🖼 遊戲背景圖片（電腦版 v0.27.80 移植到 Android v0.15.0／iOS 腳本 v0.9.0）：把遊戲的綠色草地背景換成玩家自己選的圖片（只在 https://playpq.com/）。
+// 只新增／更新／移除一個 <style id="mgb-bg-image">；圖片已經放在樣式裡（程式自己轉好的 JPG），
+// 不改任何遊戲元素、不讀寫任何網站資料、不送出請求。樣式內容由程式以 JSON 字串帶入。
+((css) => {
+  try {
+    if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return false;
+    if (typeof css !== 'string') css = '';
+    let style = document.getElementById('mgb-bg-image');
+    if (!css) {
+      if (style && style.parentNode) style.parentNode.removeChild(style);
+      return true;
+    }
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'mgb-bg-image';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    if (style.textContent !== css) style.textContent = css;
+    return true;
+  } catch (e) {
+    return false;
+  }
+})
+);
+  function bgCss() {
+    if (!store.get('bgOn', false)) return '';
+    let url = null;
+    try { url = localStorage.getItem('pqm.bgImage'); } catch (e) { /* ignore */ }
+    if (!url || url.length < 30 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(url)) return '';
+    const dim = Math.min(80, Math.max(0, Math.floor(Number(store.get('bgDim', 30)) || 0)));
+    const shade = (p) => { const a = (p / 100).toFixed(2); return `linear-gradient(rgba(0,0,0,${a}),rgba(0,0,0,${a}))`; };
+    const fit = store.get('bgContain', false) ? 'contain' : 'cover';
+    return ':root{--mgb-bg:url("' + url + '");}\n' +
+      'html body:not(.power-save){background-color:#111 !important;background-image:' + shade(dim) + ',var(--mgb-bg) !important;' +
+      'background-size:100% 100%,' + fit + ' !important;background-position:center center !important;background-repeat:no-repeat !important;background-attachment:fixed !important;}\n' +
+      'html.night body:not(.power-save){background-image:' + shade(Math.min(85, dim + 35)) + ',var(--mgb-bg) !important;}\n';
+  }
+  const applyBg = () => { try { BG(bgCss()); } catch (e) { /* ignore */ } };
+  applyBg();
+  // 選的圖片縮到 1600×1600 以內、轉成 JPG 存起來（原本的圖片不動）
+  async function importBg(file) {
+    if (!file || !/^image\//.test(file.type || '')) return '請選一張圖片';
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const s0 = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * s0)), h = Math.max(1, Math.round(img.naturalHeight * s0));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#111'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      let data = c.toDataURL('image/jpeg', 0.82);
+      if (data.length > 1500000) data = c.toDataURL('image/jpeg', 0.6);
+      try { localStorage.setItem('pqm.bgImage', data); } catch (e) { return '瀏覽器的空間不夠存這張圖，請換小一點的圖'; }
+      return null;
+    } catch (e) {
+      return '無法讀取這張圖片';
+    } finally { URL.revokeObjectURL(url); }
+  }
   const slotKeys = (g) => Array.from({ length: PER_GROUP }, (_, i) => g + (i + 1));
   const binding = (slot) => cfg.bindings[slot] || null;
 
@@ -9293,6 +11031,12 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const validMapId = (id) => typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_.-]+$/.test(id);
   let busy = '';   // 正在讀取遊戲畫面的功能（同時只做一件）
+  // v0.9.0 🧹 每幾小時自動重新整理頁面（釋放記憶體；有功能在執行時不動；重新整理後固定角色會自動選角回去）
+  const pageStartAt = Date.now();
+  setInterval(() => {
+    const h = Math.floor(Number(store.get('reloadHours', 0)) || 0);
+    if (h > 0 && Date.now() - pageStartAt > h * 3600000 && !busy) location.reload();
+  }, 60000);
 
   // ───────── v0.7.0 💰 存錢、📊 統計歸零（和電腦版、Android 共用 bank_ops.js） ─────────
   const BANK = (
@@ -14186,29 +15930,61 @@
 
         body.append(el('div', { class: 'sec', textContent: '掛機（這隻角色）' }));
         body.append(el('div', { class: 'row' },
-          btn('▶ 開始掛機', () => { const e = idleToggle(true); log(e || '已按「開始掛機」'); }, { disabled: st.screen !== 'game' }),
-          btn('■ 停止掛機', () => { const e = idleToggle(false); log(e || '已按「停止掛機」'); }, { disabled: st.screen !== 'game' })));
+          btn('▶ 開始掛機', async () => { const r = await plusJob('idle', { op: 'start' }); log(r.message); }, { disabled: st.screen !== 'game' }),
+          btn('■ 停止掛機', async () => { const r = await plusJob('idle', { op: 'stop' }); log(r.message); }, { disabled: st.screen !== 'game' })));
 
         body.append(el('div', { class: 'sec', textContent: '💰 存取錢・📊 統計（這隻角色）' }));
         body.append(el('div', { class: 'row' },
           el('span', { textContent: '身上保留 ' }),
-          el('input', { type: 'number', min: '0', value: String(store.get('bankKeep', 500000)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) store.set('bankKeep', v); } } }),
+          el('input', { type: 'number', min: '0', value: String(store.get('bankKeep', 500000)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) { store.set('bankKeep', v); pushPlus(); } } } }),
           el('span', { textContent: ' Zeny' })));
         body.append(el('div', { class: 'row' },
           el('span', { textContent: '低於 ' }),
-          el('input', { type: 'number', min: '0', value: String(store.get('bankBelow', 0)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) store.set('bankBelow', v); } } }),
+          el('input', { type: 'number', min: '0', value: String(store.get('bankBelow', 0)), style: 'width:9em;font-size:16px;padding:6px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { const v = Math.floor(Number(e.target.value)); if (Number.isFinite(v) && v >= 0) { store.set('bankBelow', v); pushPlus(); } } } }),
           el('span', { textContent: ' 就從倉庫領錢（0＝不領）' })));
         body.append(el('div', { class: 'row' },
-          btn('💰 存取錢', async () => { log('💰 ' + await bankDeposit(Number(store.get('bankKeep', 500000)) || 0, Number(store.get('bankBelow', 0)) || 0)); }, { disabled: st.screen !== 'game' || !!busy }),
+          btn('💰 存取錢', async () => {
+            if (busy) { log(`正在${busy}，請稍候`); return; }
+            busy = '存取錢'; lastHtmlKey = ''; render();
+            try { const r = await plusJob('bank'); log('💰 ' + r.message); } finally { busy = ''; lastHtmlKey = ''; render(); }
+          }, { disabled: st.screen !== 'game' || !!busy }),
           btn('📊 統計歸零', () => { if (!window.confirm('要把這隻角色的「統計（自歸零起）」歸零嗎？')) return; const r = BANK('stats'); log(r.ok ? '📊 統計已歸零' : '📊 沒有歸零：' + r.error); }, { disabled: st.screen !== 'game' })));
-        body.append(el('div', { class: 'note', textContent: '在有卡普拉的城鎮時：身上超過「身上保留」的 Zeny（扣掉倉庫費）存進倉庫；身上低於設定的金額時從倉庫領錢補到「身上保留」。存取完切回原本的畫面。不在城鎮不會動。' }));
+        body.append(check('自動存取錢（回到城鎮馬上存／領，另外每 3 分鐘檢查一次；掛機缺錢被停下時領到錢後重新開始掛機）', store.get('bankAuto', false), (v) => { store.set('bankAuto', v); pushPlus(); log(v ? '💰 自動存取錢已開啟' : '💰 自動存取錢已關閉'); }));
+        body.append(el('div', { class: 'note', textContent: '在有卡普拉的城鎮時：身上超過「身上保留」的 Zeny（扣掉倉庫費）存進倉庫；身上低於設定的金額時從倉庫領錢補到「身上保留」。v0.9.0 起用遊戲 API（不切換畫面）。不在城鎮不會動。' }));
 
         body.append(el('div', { class: 'sec', textContent: '⭐ 推薦腳本' }));
         body.append(check('めいこ「P文字冒險Q 互動優化」（快選好友、廣播過濾、HP／SP／負重 HUD、掛機快捷列…）', store.get('meiko', true), (v) => { store.set('meiko', v); st.message = '推薦腳本的開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(el('div', { class: 'sec', textContent: '🔎 技能條件選單' }));
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
-        body.append(check('怪物控制「全部清除」旁加「全部加入」（這張地圖的怪物）', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('怪物控制「全部清除」旁加「全部加入」、本圖攻擊方式、全部怪物動作、批次逃生', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('屬性目標值、▲▼ 與技能＋−長按連點、技能「⇪ 含前置」', store.get('statAssist', true), (v) => { store.set('statAssist', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('背包長按物品：本角設定、→ 全角色、☑ 複選', store.get('itemMenu', true), (v) => { store.set('itemMenu', v); pushPlus(); }));
+        body.append(check('配置檔「→ 全角色」按鈕', store.get('profileAll', true), (v) => { store.set('profileAll', v); pushPlus(); }));
+        body.append(check('道具設定「隨地圖自動設定」區塊', store.get('mapItemsUi', true), (v) => { store.set('mapItemsUi', v); pushPlus(); }));
+        const pick = (label, key, def, choices, fn) => el('div', { class: 'row' }, el('span', { textContent: label }),
+          el('select', { style: 'font-size:16px;padding:4px;border:1px solid #c9d2ea;border-radius:8px', on: { change: (e) => { store.set(key, Number(e.target.value)); if (fn) fn(); } } },
+            ...choices.map(([v, t]) => el('option', { value: String(v), textContent: t, selected: Number(store.get(key, def)) === v }))));
+        body.append(pick('✉ 離開期間報告 ', 'awayCloseSec', 3, [[0, '不自動關閉'], [3, '3 秒後關閉'], [5, '5 秒後關閉'], [10, '10 秒後關閉']], pushAway));
+        body.append(pick('🧹 自動重新整理頁面 ', 'reloadHours', 0, [[0, '關閉'], [2, '每 2 小時'], [4, '每 4 小時'], [6, '每 6 小時'], [8, '每 8 小時'], [12, '每 12 小時']]));
+
+        body.append(el('div', { class: 'sec', textContent: '🖼 遊戲背景圖片' }));
+        let bgSize = '還沒選擇圖片';
+        try { const u = localStorage.getItem('pqm.bgImage'); if (u) bgSize = `已選擇圖片（約 ${Math.round(u.length * 0.75 / 1024)} KB）`; } catch (e) { /* ignore */ }
+        body.append(check('使用背景圖片（遊戲的綠色草地換成自己的圖片）', store.get('bgOn', false), (v) => { store.set('bgOn', v); applyBg(); lastHtmlKey = ''; render(); }));
+        body.append(el('div', { class: 'row' },
+          el('input', { type: 'file', accept: 'image/*', style: 'font-size:14px;max-width:100%', on: { change: async (e) => {
+            const f = e.target.files && e.target.files[0];
+            if (!f) return;
+            log('🖼 圖片處理中…');
+            const err = await importBg(f);
+            if (err) { log('🖼 ' + err); return; }
+            store.set('bgOn', true); applyBg(); log('🖼 已套用背景圖片'); lastHtmlKey = ''; render();
+          } } }),
+          btn('移除圖片', () => { try { localStorage.removeItem('pqm.bgImage'); } catch (e) { /* ignore */ } store.set('bgOn', false); applyBg(); log('🖼 已移除背景圖片'); lastHtmlKey = ''; render(); })));
+        body.append(pick('顯示方式 ', 'bgContainN', 0, [[0, '填滿畫面（多的部分裁掉）'], [1, '完整顯示（旁邊留黑邊）']], () => { store.set('bgContain', Number(store.get('bgContainN', 0)) === 1); applyBg(); }));
+        body.append(pick('變暗 ', 'bgDim', 30, [0, 10, 20, 30, 40, 50, 60, 70, 80].map((d) => [d, d + '%' + (d === 0 ? '（原圖亮度）' : '')]), applyBg));
+        body.append(el('div', { class: 'note', textContent: bgSize + '。圖片縮到 1600×1600 以內存在這個網站裡（原本的圖片不動）；夜間模式自動再暗一點，遊戲的省電模式還是全黑。' }));
         body.append(el('div', { class: 'note', textContent: '作者：めいこ（MIT 授權，原樣內建、未修改）。改變開關後請按「🔄 重新整理」。' }));
 
         body.append(el('div', { class: 'sec', textContent: '頁面' }));
