@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.9.1
+// @version      0.9.2
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const GROUPS = ['A', 'B'];
   const PER_GROUP = 6;
   const REENTER_DELAY_MS = 15_000;
@@ -53,15 +53,68 @@
     set(key, v) { try { if (v == null) sessionStorage.removeItem('pqm.' + key); else sessionStorage.setItem('pqm.' + key, JSON.stringify(v)); } catch (e) { /* ignore */ } },
   };
 
+  // ───────── v0.9.2 多分頁（電腦的 Firefox／Chrome 開好幾個遊戲分頁）─────────
+  // 每個分頁各自記住自己的格子（sessionStorage）；每 5 秒在 localStorage 留一筆「這個分頁還開著、用哪個格子」。
+  // 同一個格子不會有兩個分頁同時自動選角（同一個角色兩邊登入會互相踢掉、一直重複登入）：先用的分頁優先。
+  const TAB_KEY = 'pqm.tab.';
+  const TAB_LIVE_MS = 15000;
+  function liveTabs() {
+    const out = [];
+    const t = Date.now();
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(TAB_KEY)) continue;
+        let v = null;
+        try { v = JSON.parse(localStorage.getItem(k)); } catch (e) { /* ignore */ }
+        if (!v || typeof v.at !== 'number' || t - v.at > TAB_LIVE_MS) { if (!v || t - (v.at || 0) > 600000) localStorage.removeItem(k); continue; }
+        out.push({ id: k.slice(TAB_KEY.length), slot: v.slot, since: v.since || 0 });
+      }
+    } catch (e) { /* 私密瀏覽：當作只有這個分頁 */ }
+    return out;
+  }
+  let tabId = session.get('tabId');
+  const navType = (() => { try { return performance.getEntriesByType('navigation')[0].type; } catch (e) { return ''; } })();
+  // 「複製分頁」會把 sessionStorage 一起複製：不是重新整理、而且同一個 ID 還有分頁開著 → 這是複製出來的，換一個新的
+  if (tabId && navType !== 'reload' && liveTabs().some((x) => x.id === tabId)) { tabId = null; session.set('slot', null); }
+  if (!tabId) { tabId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); session.set('tabId', tabId); }
+  let slotSince = session.get('slotSince') || Date.now();
+  const firstSlot = (() => {
+    const mine = session.get('slot');
+    if (mine) return mine;
+    const others = liveTabs().filter((x) => x.id !== tabId);
+    const last = store.get('slot', 'A1');
+    if (!others.some((x) => x.slot === last)) return last;
+    // 上次的格子別的分頁在用：挑下一個有固定角色、沒有分頁在用的格子（依序開 6 個分頁會自動分到 A1～A6）
+    const b = store.get('bindings', {});
+    const all = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
+    return all.find((x) => b[x] && !others.some((o) => o.slot === x)) || last;
+  })();
+  session.set('slot', firstSlot);
+  session.set('slotSince', slotSince);
+
   const cfg = {
-    group: store.get('group', 'A'),
-    slot: store.get('slot', 'A1'),
+    group: firstSlot[0] === 'B' ? 'B' : store.get('group', 'A'),
+    slot: firstSlot,
     bindings: store.get('bindings', {}),        // { A1: { id, name } }
     autoSelect: store.get('autoSelect', true),
     autoReenter: store.get('autoReenter', true),
     bubble: store.get('bubble', null),           // { x, y }
   };
-  const save = () => { for (const k of Object.keys(cfg)) store.set(k, cfg[k]); };
+  const save = () => {
+    for (const k of Object.keys(cfg)) store.set(k, cfg[k]);   // slot 也存一份：下次新開的分頁從這格開始
+    if (session.get('slot') !== cfg.slot) { slotSince = Date.now(); session.set('slotSince', slotSince); }
+    session.set('slot', cfg.slot);
+    beat();
+  };
+  function beat() { try { localStorage.setItem(TAB_KEY + tabId, JSON.stringify({ slot: cfg.slot, since: slotSince, at: Date.now() })); } catch (e) { /* ignore */ } }
+  /** 另一個還開著、比這個分頁先用這個格子的分頁（沒有＝null）。 */
+  function slotOwner(slot) {
+    return liveTabs().find((x) => x.id !== tabId && x.slot === slot && (x.since < slotSince || (x.since === slotSince && x.id < tabId))) || null;
+  }
+  beat();
+  setInterval(beat, 5000);
+  window.addEventListener('pagehide', () => { try { localStorage.removeItem(TAB_KEY + tabId); } catch (e) { /* ignore */ } });
 
   // ───────── ⭐ めいこ「P文字冒險Q 互動優化」（MIT 授權，原樣內建、未修改；可在面板關閉，重新整理後生效） ─────────
   // 它自己有重複載入保護：Stay 裡另外也裝了同一個腳本時不會執行兩次。
@@ -9286,6 +9339,17 @@
   function autoSelect(t) {
     const b = binding(cfg.slot);
     if (!b) return;
+    // v0.9.2 這個格子別的分頁在用：不自動選角、不自動重新進入（不然同一個角色兩邊互踢、一直重複登入）
+    if (slotOwner(cfg.slot)) {
+      if (!st.conflict) {
+        st.conflict = true;
+        st.select = 'OFF';
+        st.message = `${cfg.slot}「${b.name}」已經在另一個分頁使用：這個分頁不自動選角（同一個角色不能兩邊同時登入），請點其他格子`;
+        log(st.message);
+      }
+      return;
+    }
+    if (st.conflict) { st.conflict = false; armSelect('另一個分頁已經關閉'); }
     if (st.select === 'WAITING_LIST') {
       if (enteredId) { confirmEnter(b); return; }
       if (st.screen === 'game' && !st.switching && st.name) {
@@ -9361,6 +9425,7 @@
   // ── 快速換角色 ──
   function startSwitch(slot) {
     if (busy) { st.message = `正在執行「${busy}」，請先停止再換角色`; ui.render(); return; }
+    if (slot !== cfg.slot && slotOwner(slot)) { st.message = `${slot} 已經在另一個分頁使用（同一個角色不能兩邊同時登入）`; lastHtmlKey = ''; ui.render(); return; }
     const b = binding(slot);
     cfg.slot = slot; cfg.group = slot[0]; save();
     if (!b) {
@@ -15933,7 +15998,9 @@
         const grid = el('div', { class: 'row' });
         for (const s of slotKeys(cfg.group)) {
           const sb = binding(s);
-          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (guarded()) return; startSwitch(s); if (open) toggle(); } } }, s, el('small', { textContent: sb ? sb.name : '（未固定）' }));
+          const elsewhere = s !== cfg.slot && !!slotOwner(s);
+          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (guarded()) return; startSwitch(s); if (open) toggle(); } } }, s, el('small', { textContent: (sb ? sb.name : '（未固定）') + (elsewhere ? '・其他分頁' : '') }));
+          if (elsewhere) bt.style.opacity = '.5';
           grid.append(bt);
         }
         body.append(grid);
