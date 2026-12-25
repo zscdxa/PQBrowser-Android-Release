@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.9.2
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：A／B 組 A1～A6 快速換角色、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.9.3
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -29,10 +29,11 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.9.2';
-  const GROUPS = ['A', 'B'];
+  const VERSION = '0.9.3';
+  // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 6;
-  const REENTER_DELAY_MS = 15_000;
+  const slotLabel = (s) => '角色 ' + String(s).slice(1);
+  const REENTER_DELAY_MS = 5_000;   // v0.9.3 和電腦版一樣：掉回選角畫面 5 秒後自動進入
   const REENTER_WINDOW_MS = 60 * 60_000;
   const MAX_REENTERS = 3;
   const WAIT_FOR_LIST_MS = 180_000;
@@ -80,21 +81,22 @@
   if (!tabId) { tabId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); session.set('tabId', tabId); }
   let slotSince = session.get('slotSince') || Date.now();
   const firstSlot = (() => {
-    const mine = session.get('slot');
+    const mine = /^A[1-6]$/.test(session.get('slot') || '') ? session.get('slot') : null;
     if (mine) return mine;
     const others = liveTabs().filter((x) => x.id !== tabId);
-    const last = store.get('slot', 'A1');
+    let last = store.get('slot', 'A1');
+    if (!/^A[1-6]$/.test(last)) last = 'A1';   // v0.9.3 舊的 B 組格子改回角色 1
     if (!others.some((x) => x.slot === last)) return last;
-    // 上次的格子別的分頁在用：挑下一個有固定角色、沒有分頁在用的格子（依序開 6 個分頁會自動分到 A1～A6）
+    // 上次的格子別的分頁在用：挑下一個有固定角色、沒有分頁在用的格子（依序開 6 個分頁會自動分到角色 1～6）
     const b = store.get('bindings', {});
-    const all = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
+    const all = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'];
     return all.find((x) => b[x] && !others.some((o) => o.slot === x)) || last;
   })();
   session.set('slot', firstSlot);
   session.set('slotSince', slotSince);
 
   const cfg = {
-    group: firstSlot[0] === 'B' ? 'B' : store.get('group', 'A'),
+    group: 'A',
     slot: firstSlot,
     bindings: store.get('bindings', {}),        // { A1: { id, name } }
     autoSelect: store.get('autoSelect', true),
@@ -9344,7 +9346,7 @@
       if (!st.conflict) {
         st.conflict = true;
         st.select = 'OFF';
-        st.message = `${cfg.slot}「${b.name}」已經在另一個分頁使用：這個分頁不自動選角（同一個角色不能兩邊同時登入），請點其他格子`;
+        st.message = `${slotLabel(cfg.slot)}「${b.name}」已經在另一個分頁使用：這個分頁不自動選角（同一個角色不能兩邊同時登入），請點其他格子`;
         log(st.message);
       }
       return;
@@ -9355,7 +9357,7 @@
       if (st.screen === 'game' && !st.switching && st.name) {
         // 已經在遊戲裡（例如重新整理後遊戲直接回到角色）：是固定角色就算完成，不是就不動
         if (st.name === b.name) { st.select = 'DONE'; st.message = ''; }
-        else { st.select = 'OFF'; st.message = `目前是「${st.name}」，不是 ${cfg.slot} 的固定角色「${b.name}」（點 ${cfg.slot} 可以換過去）`; }
+        else { st.select = 'OFF'; st.message = `目前是「${st.name}」，不是 ${slotLabel(cfg.slot)} 的固定角色「${b.name}」（點 ${slotLabel(cfg.slot)} 可以換過去）`; }
         return;
       }
       if (t > st.deadline) { stopSelect('等不到選角畫面（3 分鐘），已停止自動選角'); return; }
@@ -9369,7 +9371,7 @@
         st.message = `已按「進入」：${b.name}`;
         return;
       }
-      if (r.reason === 'not-found') stopSelect(`畫面上找不到固定角色「${b.name}」（可能改名、或目前登入的不是 ${cfg.group} 組的帳號）`);
+      if (r.reason === 'not-found') stopSelect(`畫面上找不到固定角色「${b.name}」（可能改名、或目前這個 Safari 設定檔登入的是別的帳號）`);
       else if (r.reason === 'duplicate') stopSelect(`畫面上有多位「${b.name}」，無法安全辨識`);
       else if (r.reason === 'unexpected-button' || r.reason === 'offscreen') stopSelect('選角畫面和預期不同，已停止自動選角');
     } else if (st.select === 'CLICKED') {
@@ -9425,11 +9427,11 @@
   // ── 快速換角色 ──
   function startSwitch(slot) {
     if (busy) { st.message = `正在執行「${busy}」，請先停止再換角色`; ui.render(); return; }
-    if (slot !== cfg.slot && slotOwner(slot)) { st.message = `${slot} 已經在另一個分頁使用（同一個角色不能兩邊同時登入）`; lastHtmlKey = ''; ui.render(); return; }
+    if (slot !== cfg.slot && slotOwner(slot)) { st.message = `${slotLabel(slot)} 已經在另一個分頁使用（同一個角色不能兩邊同時登入）`; lastHtmlKey = ''; ui.render(); return; }
     const b = binding(slot);
-    cfg.slot = slot; cfg.group = slot[0]; save();
+    cfg.slot = slot; save();
     if (!b) {
-      st.select = 'OFF'; st.message = `${slot} 還沒有固定角色：進入角色後按「📌 固定目前角色」`;
+      st.select = 'OFF'; st.message = `${slotLabel(slot)} 還沒有固定角色：進入角色後按「📌 固定目前角色」`;
       ui.render();
       return;
     }
@@ -9442,7 +9444,7 @@
     session.set('switching', st.switching);
     enteredId = null;
     st.select = 'WAITING_LIST'; st.deadline = now() + WAIT_FOR_LIST_MS; st.attempts = 0;
-    log(`換角色：${slot}「${b.name}」`);
+    log(`換角色：${slotLabel(slot)}「${b.name}」`);
     schedule();
   }
 
@@ -9451,7 +9453,7 @@
     if (t - sw.at > WAIT_FOR_LIST_MS) { endSwitch(); stopSelect('換角色超過 3 分鐘沒有完成，已停止'); return; }
     if (sw.step === 'leave') {
       if (st.screen === 'select') { sw.step = 'enter'; session.set('switching', sw); return; }
-      if (st.screen === 'login') { endSwitch(); stopSelect(`目前在登入畫面：請先手動登入 ${cfg.group} 組的帳號`); return; }
+      if (st.screen === 'login') { endSwitch(); stopSelect(`目前在登入畫面：請先手動登入這個 Safari 設定檔的帳號`); return; }
       if (t - st.lastAction < ACTION_GAP_MS * 2) return;
       st.lastAction = t;
       const btns = switchButtons();
@@ -15656,7 +15658,7 @@
     function statusText() {
       const b = binding(cfg.slot);
       const lines = [`畫面：${screenName[st.screen] || st.screen}${st.name ? `　角色：${st.name}` : ''}`];
-      lines.push(`目前格子：${cfg.slot}${b ? `「${b.name}」` : '（未固定）'}`);
+      lines.push(`目前格子：${slotLabel(cfg.slot)}${b ? `「${b.name}」` : '（未固定）'}`);
       if (st.screen === 'game') {
         const s = idleState();
         lines.push('掛機：' + ({ idle: '停止中', running: '掛機中', busy: '⏳ 處理中', mixed: '狀態不一致' }[s] || '—'));
@@ -15900,7 +15902,7 @@
       const b = binding(cfg.slot);
       const kids = [];
       kids.push(el('div', { class: 'head' },
-        el('div', { class: 'title', textContent: `${cfg.slot}｜${st.name || (b ? b.name : '未進入角色')}` }),
+        el('div', { class: 'title', textContent: `${slotLabel(cfg.slot)}｜${st.name || (b ? b.name : '未進入角色')}` }),
         el('div', { class: 'x', textContent: '✕', on: { click: () => { if (!guarded()) toggle(); } } })));
       const body = el('div', { class: 'body' });
       body.append(el('div', { class: 'status', textContent: statusText() }));
@@ -15992,22 +15994,21 @@
           el('div', { class: 'row' }, btn('↻ 重新檢測', () => { diag = diagnose(); lastHtmlKey = ''; render(); })),
           el('div', { class: 'note', textContent: '在「遊戲畫面」和「選角畫面」各檢測一次最準。' }));
       } else {
-        // 角色（A／B 組＋6 格）
+        // 角色（6 格；v0.9.3 取消 A／B 組）
         body.append(el('div', { class: 'sec', textContent: '角色（點一下快速換角色）' }));
-        body.append(el('div', { class: 'row' }, ...GROUPS.map((g) => btn(`${g} 組`, () => { cfg.group = g; save(); lastHtmlKey = ''; render(); }, { class: cfg.group === g ? 'on' : '' }))));
         const grid = el('div', { class: 'row' });
         for (const s of slotKeys(cfg.group)) {
           const sb = binding(s);
           const elsewhere = s !== cfg.slot && !!slotOwner(s);
-          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (guarded()) return; startSwitch(s); if (open) toggle(); } } }, s, el('small', { textContent: (sb ? sb.name : '（未固定）') + (elsewhere ? '・其他分頁' : '') }));
+          const bt = el('button', { class: 'slot' + (s === cfg.slot ? ' on' : ''), on: { click: (e) => { e.stopPropagation(); if (guarded()) return; startSwitch(s); if (open) toggle(); } } }, slotLabel(s), el('small', { textContent: (sb ? sb.name : '（未固定）') + (elsewhere ? '・其他分頁' : '') }));
           if (elsewhere) bt.style.opacity = '.5';
           grid.append(bt);
         }
         body.append(grid);
-        body.append(el('div', { class: 'note', textContent: `A、B 組是兩個帳號：換組請先在遊戲裡手動登出、登入另一個帳號。換角色會先按遊戲的「換角色」，沒有的話重新整理回到選角畫面再自動進入。` }));
+        body.append(el('div', { class: 'note', textContent: `換帳號請切換 Safari 設定檔（每個設定檔各自登入、各自記 6 個角色）。換角色會先按遊戲的「換角色」，沒有的話重新整理回到選角畫面再自動進入。` }));
         body.append(el('div', { class: 'row' },
           btn('📌 固定目前角色', bindCurrent),
-          btn('取消固定', () => { delete cfg.bindings[cfg.slot]; save(); st.select = 'OFF'; st.message = `已取消 ${cfg.slot} 的固定角色`; lastHtmlKey = ''; render(); })));
+          btn('取消固定', () => { delete cfg.bindings[cfg.slot]; save(); st.select = 'OFF'; st.message = `已取消 ${slotLabel(cfg.slot)} 的固定角色`; lastHtmlKey = ''; render(); })));
         body.append(el('div', { class: 'row' },
           btn('📋 從選角畫面填入', fillFromList, { disabled: st.screen !== 'select' }),
           btn('↻ 重新選角', () => { armSelect('重新選角'); enteredId = null; st.select = binding(cfg.slot) ? 'WAITING_LIST' : 'OFF'; st.deadline = now() + WAIT_FOR_LIST_MS; location.reload(); })));
@@ -16104,7 +16105,7 @@
     cfg.bindings[cfg.slot] = { id: enteredId, name };
     save();
     st.select = 'DONE';
-    st.message = `已把「${name}」固定在 ${cfg.slot}`;
+    st.message = `已把「${name}」固定在 ${slotLabel(cfg.slot)}`;
     log(st.message);
   }
 
@@ -16116,7 +16117,7 @@
     const keys = slotKeys(cfg.group);
     keys.forEach((k, i) => { if (names[i]) cfg.bindings[k] = { id: null, name: names[i] }; else delete cfg.bindings[k]; });
     save();
-    st.message = `已把選角畫面的 ${names.length} 位角色依序填入 ${cfg.group}1～${cfg.group}${names.length}（第一次進入時會記下角色 ID）`;
+    st.message = `已把選角畫面的 ${names.length} 位角色依序填入角色 1～${names.length}（第一次進入時會記下角色 ID）`;
     log(st.message);
   }
 
