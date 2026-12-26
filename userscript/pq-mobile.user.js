@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.10.0
+// @version      0.10.1
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -7668,7 +7668,19 @@
   function treeFor(pk, id) {
     const jn = jobName();
     const has = (j) => Array.isArray(j.skillTree) && j.skillTree.some((e) => e && e.id === id);
-    const job = pk.jobs.find((j) => j.name === jn && has(j)) || pk.jobs.find(has);
+    // 電腦版 v0.27.95／Android v0.16.1／iOS 腳本 v0.10.1 職業名稱對不上時（例如舞孃轉職後的名稱），不再取第一個有這個技能的職業（合奏技能吟遊詩人與舞孃都有，會用錯成吟遊詩人的前置「操控樂器」）：
+    //   改成挑技能樹和畫面上技能清單最相符的那個職業
+    let job = pk.jobs.find((j) => j.name === jn && has(j));
+    if (!job) {
+      const shown = [...skillRows().keys()].map((n) => pk.idByName.get(n)).filter(Boolean);
+      let best = -1;
+      for (const j of pk.jobs) {
+        if (!has(j)) continue;
+        const ids = new Set(j.skillTree.map((e) => e && e.id));
+        const score = shown.filter((x) => ids.has(x)).length - (ids.size - shown.filter((x) => ids.has(x)).length) / 1000;
+        if (score > best) { best = score; job = j; }
+      }
+    }
     return job ? new Map(job.skillTree.map((e) => [e.id, e])) : null;
   }
   function say(li, text) {
@@ -7736,6 +7748,11 @@
     }
   }
   function decorateSkills() {
+    // v0.27.95：有「PQ 技能加點與寵物補給增強器」（Mark Jheng；私人版內建）時不加「⇪ 含前置」，前置交給它（它的 ＋／滿 會自動補前置）
+    if (window.__pqTmSkillPetLoaded) {
+      if (!busy) for (const b of document.querySelectorAll(`[${PRE}]`)) b.remove();
+      return;
+    }
     for (const [name, r] of skillRows()) {
       const has = r.li.querySelector(`[${PRE}]`);
       const locked = r.plus.disabled && r.lv < r.max;
