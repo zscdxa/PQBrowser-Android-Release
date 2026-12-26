@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.2
+// @version      0.11.3
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.9.3';
+  const VERSION = '0.11.3';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 6;
   const slotLabel = (s) => '角色 ' + String(s).slice(1);
