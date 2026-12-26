@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.10.1
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.11.0
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、技能三欄加點（自動補前置、二轉試算）、寵物飼料補給、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -7959,6 +7959,8 @@
   const CACHE_MS = 20000;
   // 允許的指令與欄位（v0.27.55 存取錢、開始／停止掛機；v0.27.56 換地圖）
   const COMMANDS = {
+    // Android v0.17.0／iOS 腳本 v0.11.0 技能加點：和遊戲「確定」送的相同（learnSkills：依序每 1 級一個技能代碼）
+    learnSkills: (c) => Array.isArray(c.skills) && c.skills.length >= 1 && c.skills.length <= 400 && c.skills.every((k) => typeof k === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(k)) ? { type: 'learnSkills', skills: c.skills.slice() } : null,
     storageZeny: (c) => (c.action === 'deposit' || c.action === 'withdraw') && Number.isSafeInteger(c.amount) && c.amount > 0 && c.amount <= 1e12 ? { type: 'storageZeny', action: c.action, amount: c.amount } : null,
     start: () => ({ type: 'start' }),
     stop: () => ({ type: 'stop' }),
@@ -8026,6 +8028,7 @@
       drops[x.id] = set;
     }
     S.drops = drops;
+    S.pack = p;   // Android v0.17.0：技能加點、寵物飼料補給要用技能樹、技能說明、寵物資料、商店
     S.maps = m;
     return m;
   }
@@ -8486,6 +8489,86 @@
     });
   }
 
+  // ── Android v0.17.0／iOS 腳本 v0.11.0（使用者要求，自己寫的）：技能加點、寵物飼料補給 ──
+  // 技能樹與技能說明（遊戲資料檔），整理成技能加點要用的最少資料
+  async function skillPack() {
+    await maps();
+    const p = S.pack || {};
+    const jobs = (Array.isArray(p.jobs) ? p.jobs : []).filter((j) => j && typeof j.id === 'string').map((j) => ({
+      id: j.id, name: String(j.name || j.id), from: j.jobChange && typeof j.jobChange.from === 'string' ? j.jobChange.from : null, maxJobLv: Number(j.maxJobLv) || 0,
+      tree: (Array.isArray(j.skillTree) ? j.skillTree : []).filter((e) => e && typeof e.id === 'string').map((e) => ({
+        id: e.id, maxLv: Number(e.maxLv) || 1, requires: e.requires && typeof e.requires === 'object' ? Object.assign({}, e.requires) : {},
+        minJobLv: Number.isSafeInteger(e.minJobLv) ? e.minJobLv : null, questJobLv: Number.isSafeInteger(e.questJobLv) ? e.questJobLv : null,
+        questOneOf: Array.isArray(e.questOneOf) ? e.questOneOf.slice() : null })) }));
+    const skills = {};
+    for (const k of Array.isArray(p.skills) ? p.skills : Object.values(p.skills || {})) {
+      if (!k || typeof k.id !== 'string') continue;
+      skills[k.id] = { name: String(k.name || k.id), maxLv: Number(k.maxLv) || 1, descs: Array.isArray(k.descs) ? k.descs.map(String) : [],
+        status: k.status && typeof k.status === 'object' ? { kind: String(k.status.kind || 'ready'), reason: String(k.status.reason || '') } : { kind: 'ready', reason: '' } };
+    }
+    return { ok: true, jobs, skills };
+  }
+  // 角色目前的職業、Job 等級、技能點、已學技能（伺服器上存的，不含遊戲畫面的預覽）
+  async function skillChar(name) {
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const ch = g && g.snapshot && g.snapshot.character;
+    if (Number(g && g.characterId) !== id || !ch) throw new ApiError('NO_SNAPSHOT', '讀不到角色資料');
+    const skills = {};
+    for (const [k, v] of Object.entries(ch.skills || {})) if (Number.isSafeInteger(v) && v > 0) skills[k] = v;
+    return { ok: true, char: { name: c.name, job: String(ch.job || ''), jobLv: Number(ch.jobLv) || 1, skillPoints: Number(ch.skillPoints) || 0, skills } };
+  }
+  // 寵物：攜帶中的寵物、背包裡的寵物蛋，牠們吃的飼料與目前的補給設定
+  async function petInfo(name) {
+    await maps();
+    const p = S.pack || {};
+    const pets = Array.isArray(p.pets) ? p.pets : [];
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const s = g && g.snapshot;
+    if (Number(g && g.characterId) !== id || !s) throw new ApiError('NO_SNAPSHOT', '讀不到角色資料');
+    const inv = Array.isArray(s.inventory) ? s.inventory : [];
+    const cfg = s.config && typeof s.config === 'object' ? s.config : {};
+    const have = (iid) => inv.filter((x) => x && x.itemId === iid && !x.locked).reduce((a2, x) => a2 + (Number(x.qty) || 0), 0);
+    const iname = (iid) => (S.items.get(iid) || {}).name || `#${iid}`;
+    const sold = (iid) => (Array.isArray(p.shops) ? p.shops : []).some((sh) => sh && Array.isArray(sh.items) && sh.items.some((x) => x && x.itemId === iid));
+    const rule = (iid) => {
+      const tb = (Array.isArray(cfg.townBuy) ? cfg.townBuy : []).find((e) => e && e.itemId === iid);
+      if (tb) return { source: 'shop', below: tb.below, qty: tb.qty };
+      const rs = (Array.isArray(cfg.restock) ? cfg.restock : []).find((e) => e && e.itemId === iid);
+      return rs ? { source: 'storage', below: rs.below, qty: rs.qty } : null;
+    };
+    const row = (pt, where) => ({ mob: pt.mob, name: String(pt.name || pt.mob), where, food: pt.food, foodName: iname(pt.food), have: have(pt.food), shop: sold(pt.food), rule: rule(pt.food) });
+    const out = [];
+    const cur = s.pet && pets.find((x) => x && x.mob === s.pet.mob);
+    if (cur && Number.isSafeInteger(cur.food)) out.push(row(cur, '攜帶中'));
+    for (const pt of pets) if (pt && Number.isSafeInteger(pt.food) && Number.isSafeInteger(pt.egg) && have(pt.egg) > 0 && !out.some((x) => x.mob === pt.mob)) out.push(row(pt, '背包裡的蛋'));
+    return { ok: true, pets: out.slice(0, 20) };
+  }
+  // 設定飼料補給：source shop＝回城購買（townBuy）、storage＝倉庫補給（restock）、off＝取消；同時從另一種補給、回城賣、丟棄清單拿掉
+  async function petSupply(name, food, source, below, qty) {
+    await maps();
+    const pets = Array.isArray((S.pack || {}).pets) ? S.pack.pets : [];
+    if (!pets.some((x) => x && x.food === food)) throw new ApiError('BAD_COMMAND', '這不是寵物飼料');
+    if (!['shop', 'storage', 'off'].includes(source)) throw new ApiError('BAD_COMMAND', '補給方式不正確');
+    if (source !== 'off' && (!Number.isSafeInteger(below) || below < 1 || below > 30000 || !Number.isSafeInteger(qty) || qty < below || qty > 30000)) throw new ApiError('BAD_COMMAND', '數量要 1～30000，補到的數量不能少於下限');
+    const label = (S.items.get(food) || {}).name || `#${food}`;
+    return editConfig(name, (cfg) => {
+      const tb = (Array.isArray(cfg.townBuy) ? cfg.townBuy : []).filter((e) => !(e && e.itemId === food));
+      const rs = (Array.isArray(cfg.restock) ? cfg.restock : []).filter((e) => !(e && e.itemId === food));
+      if (source === 'shop') tb.push({ itemId: food, below, qty });
+      if (source === 'storage') rs.push({ itemId: food, below, qty });
+      const patch = { townBuy: tb, restock: rs };
+      if (Array.isArray(cfg.autoSell) && cfg.autoSell.includes(food)) patch.autoSell = cfg.autoSell.filter((e) => e !== food);
+      if (Array.isArray(cfg.autoDiscard) && cfg.autoDiscard.includes(food)) patch.autoDiscard = cfg.autoDiscard.filter((e) => e !== food);
+      const before = JSON.stringify([cfg.townBuy || [], cfg.restock || []]);
+      if (before === JSON.stringify([tb, rs]) && !patch.autoSell && !patch.autoDiscard) return { skip: '設定原本就一樣' };
+      return { patch, note: source === 'off' ? `已取消${label}的補給` : `已設定${label}：少於 ${below} 個時${source === 'shop' ? '回城買' : '從倉庫拿'}到 ${qty} 個` };
+    });
+  }
+
   const who = a.id != null ? { id: a.id, name: a.name } : a.name;
   const tasks = {
     roster: () => roster(!!a.force),
@@ -8500,6 +8583,10 @@
     sectionPush: () => sectionPush(who, a.section, a.values, a.recovery === true),
     profileRename: () => profileRename(who, a.from, a.to),
     profileOrder: () => profileOrder(who, a.order),
+    skillPack: () => skillPack(),
+    skillChar: () => skillChar(who),
+    petInfo: () => petInfo(who),
+    petSupply: () => petSupply(who, Number(a.food), String(a.source || ''), Number(a.below), Number(a.qty)),
   };
 
   if (op === 'begin') {
@@ -8656,6 +8743,7 @@
     throw new Error('等不到遊戲伺服器回應');
   }
   const meApi = (task, args) => api(task, Object.assign(whoArgs(), args || {}));
+  P.meApi = meApi;   // Android v0.17.0／iOS 腳本 v0.11.0：技能加點、寵物飼料補給（skill_plus.js）共用
   const charApi = (c, task, args) => api(task, Object.assign({ id: c.id, name: c.name }, args || {}));
 
   // ───────── 介面：提示、對話框（顏色跟著遊戲的日間／夜間） ─────────
@@ -9381,6 +9469,464 @@
   const pushPlus = () => { try { PLUS(plusCfg()); } catch (e) { /* 出錯不影響本腳本 */ } };
   // document-start 時可能還沒有 body：等畫面出來再裝
   if (document.body) pushPlus(); else document.addEventListener('DOMContentLoaded', pushPlus, { once: true });
+  // v0.11.0 技能三欄加點（＋／滿 自動補前置、二轉試算）、寵物飼料補給（和 Android 共用 skill_plus.js）
+  const SKILLP = (
+// 技能加點與寵物飼料補給（Android v0.17.0／iOS 腳本 v0.11.0；使用者要求，程式全部自己寫）
+//  1. 技能頁「三欄模式」：初學／一轉／二轉三欄一次看完；每個技能固定「Lv、−、＋、滿」四格
+//     ＋／滿 會自動把前置技能補到需要的等級；點技能名稱（電腦滑鼠移上去）亮出前置（藍）與後續（橘），並顯示說明
+//     排好後按「確定學習」才會送出（和遊戲的「確定」送的相同：learnSkills），規則照遊戲的學習條件（前置、Job 等級、任務技能、一轉點數）
+//  2. 一轉時可以「二轉試算」：選要轉的二轉職業，先排二轉技能，算出要在一轉 Job 幾等轉職才不會少技能點（只試算，不送出）
+//  3. 掛機設定「寵物」區塊：攜帶中的寵物、背包裡的寵物蛋吃的飼料，一鍵設定補給（回城購買或倉庫補給）
+// 依賴：window.__pqPlus.meApi（mobile_plus.js）→ window.__pqApi（game_api.js 的 skillPack／skillChar／petInfo／petSupply、learnSkills 指令）。
+// 只在 https://playpq.com；不讀 Cookie、不碰登入；只會送出 learnSkills（按「確定學習」）與掛機設定的補給（帶設定版本號）。
+((cfg) => {
+  'use strict';
+  if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '' || window.top !== window) return false;
+  const K = window.__pqSkillPlus || (window.__pqSkillPlus = { cfg: { skill: true, pet: true } });
+  if (cfg && typeof cfg === 'object') for (const k of ['skill', 'pet']) if (typeof cfg[k] === 'boolean') K.cfg[k] = cfg[k];
+  if (K.installed) { if (K.rescan) K.rescan(); return true; }
+  K.installed = true;
+
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const MARK = 'data-pq-skp';
+  const LS = 'pqm.skill3';
+  const api = async (task, args) => {
+    const P = window.__pqPlus;
+    if (!P || typeof P.meApi !== 'function') throw new Error('頁面功能還沒載入（請重新整理）');
+    return P.meApi(task, args);
+  };
+  function el(tag, css, text) {
+    const e = document.createElement(tag);
+    e.setAttribute(MARK, '1');
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function btn(text, onClick, cls) {
+    const b = el('button', '', text);
+    b.type = 'button';
+    b.className = 'xp-btn small' + (cls ? ' ' + cls : '');
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!b.disabled) onClick(); });
+    return b;
+  }
+  const dirty = () => {
+    const bar = document.querySelector('[aria-label="套用設定（底部）"]');
+    return !!bar && bar.getClientRects().length > 0 && (bar.textContent || '').includes('有尚未套用的修改');
+  };
+  const style = el('style');
+  style.textContent = [
+    'fieldset[data-pq-sk3="1"] [role="tablist"][aria-label="技能分頁"],fieldset[data-pq-sk3="1"] section[role="tabpanel"]{display:none!important}',
+    '.pqsk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px;margin-top:6px}',
+    '.pqsk-col{border:1px solid var(--edge-mid,#8884);border-radius:6px;padding:4px;min-width:0}',
+    '.pqsk-head{display:flex;justify-content:space-between;gap:6px;font-weight:bold;font-size:12px;padding:2px 4px 4px;border-bottom:1px solid var(--edge-mid,#8884)}',
+    '.pqsk-row{display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:4px;min-height:30px}',
+    '.pqsk-row[data-st="learnable"]{background:rgba(34,197,94,.10)}',
+    '.pqsk-row[data-st="maxed"] .pqsk-name{opacity:.65}',
+    '.pqsk-row[data-st="disabled"],.pqsk-row[data-st="pending"]{opacity:.5}',
+    '.pqsk-row[data-hl="pre"]{background:rgba(59,130,246,.25)!important}',
+    '.pqsk-row[data-hl="post"]{background:rgba(245,158,11,.25)!important}',
+    '.pqsk-row[data-hl="me"]{outline:2px solid var(--select,#3b82f6)}',
+    '.pqsk-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-size:12px}',
+    '.pqsk-lv{width:46px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums}',
+    '.pqsk-lv b{color:var(--select,#2563eb)}',
+    '.pqsk-row .xp-btn{min-width:30px;padding:0 4px}',
+    '.pqsk-card{margin-top:6px;padding:6px 8px;border:1px solid var(--select,#3b82f6);border-radius:6px;font-size:12px;line-height:1.5}',
+    '.pqsk-msg{font-size:12px;margin-top:4px;white-space:pre-wrap}',
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(style);
+
+  // ───────── 遊戲的學習規則（依遊戲自己的條件重新寫成這裡用的版本） ─────────
+  let pack = null;            // { jobs: Map, skills: {} }
+  const job = (id) => (pack && pack.jobs.get(id)) || null;
+  const treeOf = (id) => (job(id) ? job(id).tree : []);
+  const entryOf = (jid, sid) => treeOf(jid).find((e) => e.id === sid) || null;
+  const fromOf = (id) => (job(id) ? job(id).from : null);
+  const nm = (sid) => (pack && pack.skills[sid] ? pack.skills[sid].name : sid);
+  const isRoot = (id) => !id || id === 'novice' || id === 'novice_high';
+  function chainOf(jid) { const out = []; for (let j = jid, g = 0; j && g < 8; j = fromOf(j), g++) out.unshift(j); return out; }
+  function quota(c) {
+    const from = fromOf(c.job);
+    if (isRoot(from)) return null;
+    const counts = (e) => e.id !== 'NV_BASIC' && e.questJobLv == null;
+    const total = treeOf(c.job).filter(counts).reduce((t, e) => t + (c.skills[e.id] || 0), c.skillPoints);
+    return { required: Math.min(49, Math.max(0, total - (c.jobLv - 1))), spent: treeOf(from).filter(counts).reduce((t, e) => t + (c.skills[e.id] || 0), 0) };
+  }
+  function disabledWhy(c, sid, seen) {
+    const st = pack.skills[sid] && pack.skills[sid].status;
+    if (st && st.kind === 'disabled') return st.reason || '停用';
+    seen = seen || new Set();
+    if (seen.has(sid)) return null;
+    seen.add(sid);
+    const e = entryOf(c.job, sid);
+    for (const r of Object.keys((e && e.requires) || {})) if (disabledWhy(c, r, seen) !== null) return `前置技能「${nm(r)}」已停用`;
+    return null;
+  }
+  function inheritedQuest(c, sid) {
+    const from = fromOf(c.job);
+    if (isRoot(from)) return false;
+    const root = treeOf(fromOf(from) || 'novice');
+    return treeOf(from).some((e) => e.id === sid && e.questJobLv != null) && !root.some((e) => e.id === sid);
+  }
+  function stateOf(c, sid, sim) {
+    const e = entryOf(c.job, sid);
+    if (!e) return { kind: 'locked', reason: '目前職業不能學這個技能' };
+    const dis = disabledWhy(c, sid);
+    if (dis) return { kind: 'disabled', reason: dis };
+    const st = pack.skills[sid] && pack.skills[sid].status;
+    if (st && st.kind === 'pending') return { kind: 'pending', reason: st.reason || '尚未開放' };
+    if ((c.skills[sid] || 0) >= e.maxLv) return { kind: 'maxed', reason: '已達最高等級' };
+    for (const [r, lv] of Object.entries(e.requires || {})) if ((c.skills[r] || 0) < lv) return { kind: 'locked', reason: `需要先學會 ${nm(r)} Lv ${lv}`, need: true };
+    if (!sim && e.minJobLv != null && c.jobLv < e.minJobLv) return { kind: 'locked', reason: `需要 Job Lv ${e.minJobLv}（目前 ${c.jobLv}）` };
+    const one = e.questOneOf && e.questOneOf.find((k) => (c.skills[k] || 0) > 0);
+    if (one) return { kind: 'locked', reason: `任務只能學其中一種，已經學了 ${nm(one)}` };
+    if (e.questJobLv != null) return !sim && c.jobLv < e.questJobLv && !inheritedQuest(c, sid) ? { kind: 'locked', reason: `任務技能：需要 Job Lv ${e.questJobLv}（目前 ${c.jobLv}）` } : { kind: 'learnable', quest: true };
+    if (!sim) {
+      const q = quota(c), from = fromOf(c.job);
+      if (q && from && !treeOf(from).some((x) => x.id === sid) && q.spent < q.required) return { kind: 'locked', reason: `需先在一轉技能投入 ${q.required} 點（目前 ${q.spent}，尚差 ${q.required - q.spent} 點）` };
+    }
+    return c.skillPoints < 1 ? { kind: 'locked', reason: '技能點不足' } : { kind: 'learnable', quest: false };
+  }
+  function applyOne(c, sid, sim) {
+    const s = stateOf(c, sid, sim);
+    if (s.kind !== 'learnable') return s;
+    if (!s.quest) c.skillPoints--;
+    c.skills[sid] = (c.skills[sid] || 0) + 1;
+    return s;
+  }
+  const cloneChar = (c) => ({ job: c.job, jobLv: c.jobLv, skillPoints: c.skillPoints, skills: Object.assign({}, c.skills) });
+  // 照順序重新套一次排好的技能：不能學的拿掉（取消前置時，後面靠它的也一起取消）
+  function replay(base, plan, sim) {
+    const c = cloneChar(base), kept = [], dropped = [];
+    for (const sid of plan) { if (applyOne(c, sid, sim).kind === 'learnable') kept.push(sid); else dropped.push(sid); }
+    return { c, kept, dropped };
+  }
+  // 要把 sid 點到 lv：前置先排（照技能樹一路往上），回傳每個技能要到的等級與順序
+  function wants(c, sid, lv) {
+    const want = new Map(), order = [];
+    const need = (id, l, d) => {
+      if (d > 30) throw new Error('技能樹太深');
+      const e = entryOf(c.job, id);
+      if (!e) throw new Error(`技能樹裡沒有「${nm(id)}」`);
+      for (const [r, rl] of Object.entries(e.requires || {})) need(r, Number(rl), d + 1);
+      if ((want.get(id) || 0) < l) want.set(id, Math.min(l, e.maxLv));
+      if (!order.includes(id)) order.push(id);
+    };
+    need(sid, lv, 0);
+    return { want, order };
+  }
+
+  // ───────── 技能頁：三欄模式 ─────────
+  const S = { base: null, plan: [], sim: null, focus: null, pinned: false, msg: '', busy: false, loading: false, charKey: '' };
+  let on3 = true;
+  try { on3 = localStorage.getItem(LS) !== '0'; } catch (e) { /* ignore */ }
+  const viewBase = () => (S.sim ? { job: S.sim, jobLv: (job(S.sim) && job(S.sim).maxJobLv) || 70, skillPoints: 999, skills: Object.assign({}, S.base.skills) } : S.base);
+  const cur = () => replay(viewBase(), S.plan, !!S.sim);
+
+  function skillFieldset() {
+    for (const lg of document.querySelectorAll('fieldset > legend')) {
+      if (norm(lg.textContent).replace(/^[▼▶]\s*/, '') !== '技能') continue;
+      const fs = lg.parentElement;
+      if (fs.querySelector('section[role="tabpanel"]') || fs.querySelector('[data-pq-skp-root]')) return fs;
+    }
+    return null;
+  }
+  async function ensureData(force) {
+    if (S.loading) return;
+    S.loading = true;
+    try {
+      if (!pack) {
+        const r = await api('skillPack');
+        pack = { jobs: new Map(r.jobs.map((j) => [j.id, j])), skills: r.skills || {} };
+      }
+      const r = await api('skillChar');
+      const key = r.char.name + '|' + r.char.job;
+      if (force || key !== S.charKey || !S.base) { S.plan = []; S.sim = null; S.focus = null; }
+      S.charKey = key;
+      S.base = r.char;
+      S.msg = '';
+    } catch (e) { S.msg = '讀不到技能資料：' + (e && e.message ? e.message : e); }
+    finally { S.loading = false; render(); }
+  }
+  function tiersOf(c) {
+    const ch = chainOf(c.job), seen = new Set(), out = [];
+    ch.forEach((jid, i) => {
+      const entries = treeOf(jid).filter((e) => !seen.has(e.id));
+      for (const e of treeOf(jid)) seen.add(e.id);
+      if (entries.length) out.push({ jid, i, entries });
+    });
+    return out;
+  }
+  function related(c, sid) {
+    const pre = new Set(), post = new Set();
+    const up = (id, d) => { const e = entryOf(c.job, id); for (const r of Object.keys((e && e.requires) || {})) if (!pre.has(r) && d < 30) { pre.add(r); up(r, d + 1); } };
+    up(sid, 0);
+    const down = (id, d) => { for (const e of treeOf(c.job)) if (e.requires && e.requires[id] != null && !post.has(e.id) && d < 30) { post.add(e.id); down(e.id, d + 1); } };
+    down(sid, 0);
+    return { pre, post };
+  }
+  function addSkill(sid, toMax) {
+    const sim = !!S.sim;
+    const r = cur();
+    const e = entryOf(r.c.job, sid);
+    if (!e) return;
+    const target = toMax ? e.maxLv : (r.c.skills[sid] || 0) + 1;
+    let plan;
+    try {
+      const { want, order } = wants(r.c, sid, target);
+      const c = cloneChar(r.c);
+      const add = [];
+      for (const id of order) {
+        while ((c.skills[id] || 0) < want.get(id)) {
+          const s = applyOne(c, id, sim);
+          if (s.kind !== 'learnable') {
+            if (id === sid && add.length && toMax) break;   // 滿：點到點不下去為止（前置已補好的保留）
+            throw new Error(id === sid ? s.reason : `前置「${nm(id)}」不能再加：${s.reason}`);
+          }
+          add.push(id);
+        }
+      }
+      plan = r.kept.concat(add);
+      const pre = add.filter((x) => x !== sid);
+      S.msg = add.length ? (pre.length ? `已補前置：${[...new Set(pre)].map((x) => `${nm(x)} Lv ${c.skills[x]}`).join('、')}；` : '') + `${nm(sid)} → Lv ${c.skills[sid] || 0}` : '';
+    } catch (err) { S.msg = String(err.message || err); render(); return; }
+    S.plan = plan;
+    render();
+  }
+  function removeSkill(sid) {
+    const i = S.plan.lastIndexOf(sid);
+    if (i < 0) return;
+    const plan = S.plan.slice(0, i).concat(S.plan.slice(i + 1));
+    const r = replay(viewBase(), plan, !!S.sim);
+    S.plan = r.kept;
+    S.msg = r.dropped.length ? `連帶取消：${[...new Set(r.dropped)].map(nm).join('、')}（前置不夠了）` : '';
+    render();
+  }
+  async function confirmLearn() {
+    if (S.sim || !S.plan.length || S.busy) return;
+    const r = cur();
+    if (r.dropped.length) { S.msg = '有技能不能學了，請重新排'; render(); return; }
+    S.busy = true; S.msg = '送出中…'; render();
+    try {
+      await api('command', { command: { type: 'learnSkills', skills: S.plan.slice() } });
+      S.msg = `已學習 ${S.plan.length} 級`;
+      S.plan = [];
+      await ensureData(true);
+    } catch (e) { S.msg = '學習失敗：' + (e && e.message ? e.message : e); }
+    finally { S.busy = false; render(); }
+  }
+
+  let root = null;
+  function render() {
+    const fs = skillFieldset();
+    if (!fs) return;
+    if (!K.cfg.skill) { fs.removeAttribute('data-pq-sk3'); if (root) { root.remove(); root = null; } return; }
+    if (!root || !root.isConnected || root.parentElement !== fs) {
+      if (root) root.remove();
+      root = el('div', 'margin:2px 0 6px');
+      root.setAttribute('data-pq-skp-root', '1');
+      const lg = fs.querySelector(':scope > legend');
+      if (lg) lg.after(root); else fs.prepend(root);
+    }
+    fs.setAttribute('data-pq-sk3', on3 ? '1' : '0');
+    while (root.firstChild) root.firstChild.remove();
+    const bar = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:4px');
+    const t = btn(on3 ? '三欄模式：開' : '三欄模式：關', () => { on3 = !on3; try { localStorage.setItem(LS, on3 ? '1' : '0'); } catch (e) { /* ignore */ } if (on3 && !S.base) ensureData(); render(); });
+    t.setAttribute('aria-pressed', String(on3));
+    bar.append(t);
+    root.append(bar);
+    if (!on3) return;
+    if (!S.base || !pack) { root.append(el('div', 'font-size:12px;margin-top:4px', S.msg || '讀取技能資料中…')); if (!S.loading && !S.msg) ensureData(); return; }
+    const r = cur(), c = r.c;
+    const q = S.sim ? null : quota(c);
+    bar.append(el('span', 'font-size:12px;margin-left:4px', S.sim ? `二轉試算：${job(S.sim).name}` : `剩 ${c.skillPoints} 點` + (S.plan.length ? `（排了 ${S.plan.length} 級）` : '')));
+    bar.append(btn('🔄', () => ensureData(false)));
+    const sp = el('span', 'flex:1');
+    bar.append(sp);
+    // 一轉：二轉試算
+    const nexts = !S.sim && isRoot(fromOf(S.base.job)) ? [...pack.jobs.values()].filter((j) => j.from === S.base.job) : [];
+    if (S.sim) bar.append(btn('結束試算', () => { S.sim = null; S.plan = []; S.msg = ''; render(); }));
+    else if (nexts.length) {
+      const sel = el('select');
+      sel.className = 'xp-input';
+      sel.append(el('option', '', '二轉試算…'));
+      for (const j of nexts) { const o = el('option', '', j.name); o.value = j.id; sel.append(o); }
+      sel.addEventListener('change', () => { if (sel.value && job(sel.value)) { S.sim = sel.value; S.plan = []; S.msg = ''; render(); } });
+      bar.append(sel);
+    }
+    if (!S.sim) {
+      const ok = btn(`確定學習${S.plan.length ? `（${S.plan.length} 級）` : ''}`, confirmLearn, 'primary');
+      ok.disabled = !S.plan.length || S.busy;
+      bar.append(ok);
+    }
+    const rs = btn('重設', () => { S.plan = []; S.msg = ''; render(); });
+    rs.disabled = !S.plan.length;
+    bar.append(rs);
+    // 說明卡
+    if (S.focus && entryOf(c.job, S.focus)) root.append(card(c, S.focus));
+    const note = (text) => { const m = el('div', '', text); m.className = 'pqsk-msg'; root.append(m); };
+    if (S.msg) note(S.msg);
+    if (S.sim) note(simAdvice(c));
+    const rel = S.focus ? related(c, S.focus) : null;
+    const cols = el('div');
+    cols.className = 'pqsk-cols';
+    const added = new Map();
+    for (const sid of S.plan) added.set(sid, (added.get(sid) || 0) + 1);
+    for (const tier of tiersOf(c)) {
+      const col = el('div');
+      col.className = 'pqsk-col';
+      const counts = (e) => e.id !== 'NV_BASIC' && e.questJobLv == null;
+      const spent = tier.entries.filter((e) => e.questJobLv == null).reduce((t2, e) => t2 + (c.skills[e.id] || 0), 0);
+      const head = el('div');
+      head.className = 'pqsk-head';
+      const label = isRoot(tier.jid) ? `初學・${job(tier.jid).name}` : `${['', '一轉', '二轉', '三轉'][tier.i] || ''}・${job(tier.jid).name}`;
+      head.append(el('span', '', label));
+      const isFirst = q && tier.jid === fromOf(c.job);
+      head.append(el('span', isFirst ? `color:${q.spent >= q.required ? '#16a34a' : 'var(--danger,#dc2626)'}` : '', isFirst ? `已點 ${q.spent}/${q.required}${q.spent >= q.required ? ' ✓' : ''}` : `已點 ${spent}`));
+      col.append(head);
+      for (const e of tier.entries) col.append(row(c, e, added.get(e.id) || 0, rel));
+      cols.append(col);
+    }
+    root.append(cols);
+  }
+  function row(c, e, plus, rel) {
+    const st = stateOf(c, e.id, !!S.sim);
+    const d = el('div');
+    d.className = 'pqsk-row';
+    d.setAttribute('data-st', st.kind);
+    if (rel) d.setAttribute('data-hl', e.id === S.focus ? 'me' : rel.pre.has(e.id) ? 'pre' : rel.post.has(e.id) ? 'post' : '');
+    const name = el('span', '', nm(e.id) + (e.questJobLv != null ? '［任務］' : ''));
+    name.className = 'pqsk-name';
+    name.title = st.reason || '';
+    name.addEventListener('click', () => { if (S.focus === e.id && S.pinned) { S.focus = null; S.pinned = false; } else { S.focus = e.id; S.pinned = true; } render(); });
+    name.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse' && !S.pinned && S.focus !== e.id) { S.focus = e.id; render(); } });
+    const lv = el('span');
+    lv.className = 'pqsk-lv';
+    const n = c.skills[e.id] || 0;
+    if (plus) lv.append(el('b', '', String(n))); else lv.append(document.createTextNode(String(n)));
+    lv.append(document.createTextNode(`/${e.maxLv}`));
+    const minus = btn('−', () => removeSkill(e.id));
+    minus.disabled = !plus;
+    const add = btn('＋', () => addSkill(e.id, false));
+    const canAuto = st.kind === 'locked' && st.need;
+    add.disabled = st.kind === 'maxed' || st.kind === 'disabled' || st.kind === 'pending';   // 其他不能學的按下去會說原因（手機沒有滑鼠提示）
+    add.title = st.kind === 'learnable' ? '加 1 級' : canAuto ? '自動補前置再加 1 級' : st.reason || '';
+    const max = btn('滿', () => addSkill(e.id, true));
+    max.disabled = add.disabled;
+    max.title = '點到最高等級（自動補前置）';
+    d.append(name, lv, minus, add, max);
+    return d;
+  }
+  function card(c, sid) {
+    const e = entryOf(c.job, sid), k = pack.skills[sid] || { descs: [] }, n = c.skills[sid] || 0, st = stateOf(c, sid, !!S.sim);
+    const d = el('div');
+    d.className = 'pqsk-card';
+    d.append(el('div', 'font-weight:bold', `${nm(sid)}　Lv ${n} / ${e.maxLv}`));
+    if (n > 0 && k.descs[n - 1]) d.append(el('div', '', '目前：' + k.descs[n - 1]));
+    if (n < e.maxLv && k.descs[n]) d.append(el('div', '', '下一級：' + k.descs[n]));
+    const req = Object.entries(e.requires || {});
+    if (req.length) d.append(el('div', '', '前置：' + req.map(([r, lv]) => `${nm(r)} Lv ${lv}${(c.skills[r] || 0) >= lv ? ' ✓' : `（目前 ${c.skills[r] || 0}）`}`).join('、')));
+    const rel = related(c, sid);
+    if (rel.post.size) d.append(el('div', '', '後續：' + [...rel.post].map(nm).join('、')));
+    if (e.questJobLv != null) d.append(el('div', '', `任務技能：Job Lv ${e.questJobLv} 可以學，不花技能點`));
+    if (st.kind !== 'learnable' && st.reason) d.append(el('div', 'color:var(--danger,#dc2626)', st.reason));
+    d.append(el('div', 'opacity:.7;font-size:11px', '藍色＝前置、橘色＝後續；再點一次技能名稱關閉'));
+    return d;
+  }
+  // 二轉試算：一轉點數要用幾點、二轉要練到幾等
+  function simAdvice(c) {
+    const from = S.base.job;
+    const counts = (e) => e.id !== 'NV_BASIC' && e.questJobLv == null;
+    const first = treeOf(from).filter(counts).reduce((t, e) => t + (c.skills[e.id] || 0), 0);
+    const fromIds = new Set(treeOf(from).map((e) => e.id));
+    const second = treeOf(S.sim).filter((e) => counts(e) && !fromIds.has(e.id)).reduce((t, e) => t + (c.skills[e.id] || 0), 0);
+    const have = S.base.skillPoints + treeOf(from).filter(counts).reduce((t, e) => t + (S.base.skills[e.id] || 0), 0);
+    const lines = [`一轉技能共 ${first} 點（目前一轉已拿到 ${have} 點）`];
+    if (first > 49) lines.push('⚠ 一轉最多只有 49 點，排太多了');
+    else lines.push(`→ 在一轉 Job Lv ${first + 1} 轉職，一轉點數剛好用完、二轉不會少點數` + (have > first ? `（現在已經多 ${have - first} 點，轉職後要先補在一轉技能）` : ''));
+    const mx = (job(S.sim) && job(S.sim).maxJobLv) || 50;
+    lines.push(`二轉技能共 ${second} 點 → 二轉要練到 Job Lv ${second + 1}` + (second + 1 > mx ? `（超過最高 ${mx} 等）` : ''));
+    lines.push('（只是試算，不會送出；結束試算回到目前的技能）');
+    return lines.join('\n');
+  }
+
+  // ───────── 掛機設定「寵物」：飼料補給 ─────────
+  const PET = 'data-pq-skp-pet';
+  function petFieldset() {
+    for (const lg of document.querySelectorAll('fieldset > legend')) if (norm(lg.textContent).replace(/^[▼▶]\s*/, '') === '寵物') return lg.parentElement;
+    return null;
+  }
+  function petUi(fs) {
+    let box = fs.querySelector(`[${PET}]`);
+    if (!K.cfg.pet) { if (box) box.remove(); return; }
+    if (box) return;
+    box = el('div', 'margin-top:6px;padding-top:4px;border-top:1px dashed var(--edge-mid,#8886);font-size:12px');
+    box.setAttribute(PET, '1');
+    const go = btn('🍖 飼料補給設定', () => loadPets(box));
+    box.append(go);
+    fs.append(box);
+  }
+  async function loadPets(box) {
+    while (box.firstChild) box.firstChild.remove();
+    box.append(el('div', '', '讀取寵物資料中…'));
+    let r;
+    try { r = await api('petInfo'); } catch (e) { while (box.firstChild) box.firstChild.remove(); box.append(el('div', 'color:var(--danger,#dc2626)', '讀不到寵物資料：' + e.message), btn('重試', () => loadPets(box))); return; }
+    while (box.firstChild) box.firstChild.remove();
+    box.append(el('div', 'font-weight:bold', '🍖 飼料補給'));
+    if (!r.pets.length) box.append(el('div', '', '沒有攜帶中的寵物，背包裡也沒有寵物蛋。'));
+    for (const p of r.pets) box.append(petRow(box, p));
+    box.append(btn('重新讀取', () => loadPets(box)));
+  }
+  function petRow(box, p) {
+    const d = el('div', 'margin:4px 0;padding:4px;border:1px solid var(--edge-mid,#8884);border-radius:4px');
+    const ruleText = p.rule ? `少於 ${p.rule.below} 個時${p.rule.source === 'shop' ? '回城買' : '從倉庫拿'}到 ${p.rule.qty} 個` : '沒有設定補給';
+    d.append(el('div', '', `${p.name}（${p.where}）吃「${p.foodName}」，背包 ${p.have} 個｜目前：${ruleText}`));
+    const line = el('div', 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:2px');
+    const num = (v, label) => { const i = el('input'); i.type = 'number'; i.min = '1'; i.max = '30000'; i.value = String(v); i.className = 'xp-input'; i.style.width = '64px'; i.setAttribute('aria-label', label); return i; };
+    const below = num(p.rule ? p.rule.below : 5, `${p.foodName}補給下限`), qty = num(p.rule ? p.rule.qty : 30, `${p.foodName}補到`);
+    const src = el('select');
+    src.className = 'xp-input';
+    const o1 = el('option', '', p.shop ? '回城購買' : '回城購買（商店沒有賣）'); o1.value = 'shop';
+    const o2 = el('option', '', '倉庫補給'); o2.value = 'storage';
+    src.append(o1, o2);
+    src.value = p.rule ? p.rule.source : p.shop ? 'shop' : 'storage';
+    const msg = el('span', 'font-size:11px');
+    const save = async (source) => {
+      if (dirty()) { msg.textContent = '頁面上還有沒按「套用設定」的修改：請先按下方「套用設定」'; return; }
+      msg.textContent = '送出中…';
+      try {
+        const res = await api('petSupply', { food: p.food, source, below: Math.floor(Number(below.value)), qty: Math.floor(Number(qty.value)) });
+        msg.textContent = res.note || '完成';
+        setTimeout(() => loadPets(box), 1500);
+      } catch (e) { msg.textContent = '失敗：' + e.message; }
+    };
+    line.append(el('span', '', '少於'), below, el('span', '', '個時補到'), qty, el('span', '', '個'), src, btn('儲存', () => save(src.value), 'primary'));
+    if (p.rule) line.append(btn('取消補給', () => save('off')));
+    d.append(line, msg);
+    return d;
+  }
+
+  // ───────── 掃描畫面 ─────────
+  let lastFs = null;
+  function rescan() {
+    const fs = skillFieldset();
+    if (fs && (fs !== lastFs || !root || !root.isConnected)) { lastFs = fs; if (K.cfg.skill && on3 && !S.loading) ensureData(false); else render(); }
+    if (!fs) lastFs = null;
+    const pf = petFieldset();
+    if (pf) petUi(pf);
+  }
+  K.rescan = rescan;
+  let pending = 0;
+  new MutationObserver((list) => {
+    if (pending) return;
+    if (list.every((m) => [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType !== 1 || n.hasAttribute(MARK) || (n.closest && n.closest(`[${MARK}]`))))) return;
+    pending = setTimeout(() => { pending = 0; rescan(); }, 300);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  rescan();
+  return true;
+})
+);
+  const pushSkill = () => { if (!store.get('skillPlus', true)) return; try { SKILLP({ skill: true, pet: true }); } catch (e) { /* 出錯不影響本腳本 */ } };
+  if (document.body) pushSkill(); else document.addEventListener('DOMContentLoaded', pushSkill, { once: true });
   // 在頁面裡開始一件工作（bank 存取錢、idle 開始／停止掛機）再等結果
   async function plusJob(task, args) {
     const P = window.__pqPlus;
@@ -16426,6 +16972,7 @@
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('怪物控制「全部清除」旁加「全部加入」、本圖攻擊方式、全部怪物動作、批次逃生', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('技能三欄加點（＋／滿 自動補前置、二轉試算）、寵物飼料補給', store.get('skillPlus', true), (v) => { store.set('skillPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('屬性目標值、▲▼ 與技能＋−長按連點、技能「⇪ 含前置」', store.get('statAssist', true), (v) => { store.set('statAssist', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('背包長按物品：本角設定、→ 全角色、☑ 複選', store.get('itemMenu', true), (v) => { store.set('itemMenu', v); pushPlus(); }));
         body.append(check('配置檔「→ 全角色」按鈕', store.get('profileAll', true), (v) => { store.set('profileAll', v); pushPlus(); }));
