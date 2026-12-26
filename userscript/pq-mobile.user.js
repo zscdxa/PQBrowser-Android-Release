@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.9.3
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.10.0
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -7845,6 +7845,76 @@
   }
   if (store.get('statAssist', true)) { try { runStatAssist(); } catch (e) { /* 出錯不影響本腳本 */ } }
   try { runAwayClose(); } catch (e) { /* 出錯不影響本腳本 */ }
+  // v0.10.0 戰鬥訊息「▼ 有新訊息」5 秒沒碰就捲到底（遊戲自己把「自動捲動」打勾；和電腦版、Android 共用 log_follow.js）
+  function runLogFollow() {
+// 戰鬥訊息自動跟回最新（電腦版 v0.27.90 移植到 Android v0.16.0／iOS 腳本 v0.10.0）
+// 遊戲的「自動捲動」只要訊息區被往上捲一點點就會自己取消，之後只顯示「▼ 有新訊息」。
+// 這裡在「▼ 有新訊息」出現、而且 5 秒內沒有碰訊息區（滾輪、點、按鍵、觸控）時，把訊息區捲到最底；
+// 遊戲看到捲到底就會自己把「自動捲動」重新打勾。不按任何按鈕，不讀寫 Cookie／儲存空間、不連網。
+(() => {
+  const FLAG = '__PQ_LOG_FOLLOW__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  const IDLE_MS = 5000;
+  const touched = new WeakMap();   // 訊息區 → 最後一次碰它的時間
+  const hooked = new WeakSet();
+  let timer = 0;
+  let scanQueued = false;
+
+  const newMsgButton = (w) => {
+    const box = w.parentElement;
+    if (!box) return null;
+    for (const b of box.querySelectorAll(':scope > button')) {
+      if ((b.textContent || '').includes('有新訊息')) return b;
+    }
+    return null;
+  };
+
+  const hook = (w) => {
+    if (hooked.has(w)) return;
+    hooked.add(w);
+    const mark = () => touched.set(w, Date.now());
+    for (const ev of ['wheel', 'pointerdown', 'keydown', 'touchstart']) w.addEventListener(ev, mark, { passive: true });
+  };
+
+  function scan() {
+    scanQueued = false;
+    let wait = 0;
+    for (const w of document.querySelectorAll('.log-window')) {
+      hook(w);
+      if (!newMsgButton(w)) { w.removeAttribute('data-pq-log-follow-since'); continue; }
+      const now = Date.now();
+      let since = Number(w.getAttribute('data-pq-log-follow-since')) || 0;
+      if (!since) { since = now; w.setAttribute('data-pq-log-follow-since', String(now)); }
+      const quietAt = Math.max(since, touched.get(w) || 0) + IDLE_MS;
+      if (now >= quietAt) {
+        w.scrollTop = w.scrollHeight;   // 遊戲的捲動處理會把「自動捲動」打勾
+        w.removeAttribute('data-pq-log-follow-since');
+      } else {
+        const left = quietAt - now;
+        wait = wait ? Math.min(wait, left) : left;
+      }
+    }
+    if (wait) {
+      clearTimeout(timer);
+      timer = setTimeout(scan, wait + 50);
+    }
+  }
+
+  const queue = () => {
+    if (scanQueued) return;
+    scanQueued = true;
+    setTimeout(scan, 300);
+  };
+
+  new MutationObserver(queue).observe(document.body, { childList: true, subtree: true });
+  queue();
+})();
+
+  }
+  if (document.body) { try { runLogFollow(); } catch (e) { /* 出錯不影響本腳本 */ } } else document.addEventListener('DOMContentLoaded', () => { try { runLogFollow(); } catch (e) { /* ignore */ } }, { once: true });
   const pushAway = () => { try { document.dispatchEvent(new CustomEvent('pq-away-close-cfg', { detail: { sec: Math.max(0, Math.min(60, Number(store.get('awayCloseSec', 3)) || 0)) } })); } catch (e) { /* ignore */ } };
   pushAway();
   // 遊戲 API、背包長按選單／→ 全角色、配置檔 → 全角色、隨地圖自動設定、存取錢（自動）
@@ -8272,6 +8342,133 @@
     return { ok: true, replaced: exists };
   }
 
+  // ── 電腦版 v0.27.91，手機版 Android v0.16.0／iOS 腳本 v0.10.0 配置改名、排序（使用者要求）：遊戲只有另存（profileSave）與刪除（profileDelete），
+  //   改名＝另存成新名稱再刪掉舊的；排序＝照新順序把配置刪掉再存回（新存的會排到最後）。設定內容原樣存回，不會改。
+  const profileSend = (id, command) => req('POST', `/api/characters/${id}/commands`, { commandId: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random(), command });
+  async function profileResave(id, p) {
+    await profileSend(id, { type: 'profileDelete', name: p.name });
+    try { await profileSend(id, { type: 'profileSave', name: p.name, config: p.config }); }
+    catch (e) {
+      await sleep(2000);
+      try { await profileSend(id, { type: 'profileSave', name: p.name, config: p.config }); }
+      catch (e2) { throw new ApiError('PROFILE_LOST', `配置「${p.name}」刪掉後存不回去：${e2 && e2.message ? e2.message : '失敗'}（請用「把目前的設定另存」重新建立）`); }
+    }
+  }
+  async function profileReorder(id, list, order) {
+    const cur = list.map((x) => x.name);
+    let k = 0;
+    while (k < order.length && cur[k] === order[k]) k++;
+    for (let i = k; i < order.length; i++) await profileResave(id, list.find((x) => x.name === order[i]));
+    return order.length - k;
+  }
+  const cleanProfiles = (list) => list.filter((x) => x && typeof x.name === 'string' && x.config && typeof x.config === 'object' && !Array.isArray(x.config));
+  async function profileRename(name, from, to) {
+    if (!validProfileName(from) || !validProfileName(to)) throw new ApiError('BAD_COMMAND', '配置名稱不正確（1～20 個字）');
+    from = from.trim(); to = to.trim();
+    if (from === to) return { ok: true, note: '名稱沒有改變' };
+    const { id, profiles } = await mySnapshot(name);
+    const list = cleanProfiles(profiles);
+    const hit = list.find((x) => x.name === from);
+    if (!hit) throw new ApiError('NO_PROFILE', `找不到配置「${from}」`);
+    if (list.some((x) => x.name === to)) throw new ApiError('PROFILE_EXISTS', `已經有「${to}」`);
+    if (JSON.stringify(hit.config).length > 300000) throw new ApiError('TOO_BIG', '配置太大');
+    if (list.length < PROFILE_MAX) {
+      await profileSend(id, { type: 'profileSave', name: to, config: hit.config });
+      await profileSend(id, { type: 'profileDelete', name: from });
+    } else {
+      await profileSend(id, { type: 'profileDelete', name: from });
+      try { await profileSend(id, { type: 'profileSave', name: to, config: hit.config }); }
+      catch (e) {
+        try { await profileSend(id, { type: 'profileSave', name: from, config: hit.config }); } catch (e2) { /* 下面一起回報 */ }
+        throw new ApiError('RENAME_FAILED', `改名失敗：${e && e.message ? e.message : '失敗'}`);
+      }
+    }
+    // 放回原本的位置
+    const order = list.map((x) => x.name === from ? to : x.name);
+    const after = cleanProfiles((await mySnapshot(name)).profiles);
+    if (order.every((n) => after.some((x) => x.name === n))) await profileReorder(id, after, order);
+    delete S.cache.overview;
+    return { ok: true, note: `已把「${from}」改名為「${to}」` };
+  }
+  async function profileOrder(name, order) {
+    if (!Array.isArray(order) || order.length > PROFILE_MAX || !order.every(validProfileName)) throw new ApiError('BAD_COMMAND', '排序內容不正確');
+    order = order.map((n) => n.trim());
+    if (new Set(order).size !== order.length) throw new ApiError('BAD_COMMAND', '排序內容不正確');
+    const { id, profiles } = await mySnapshot(name);
+    const list = cleanProfiles(profiles);
+    if (list.length !== order.length || !order.every((n) => list.some((x) => x.name === n))) throw new ApiError('PROFILE_CHANGED', '配置清單已經變了，請重新打開排序');
+    if (list.some((x) => JSON.stringify(x.config).length > 300000)) throw new ApiError('TOO_BIG', '配置太大');
+    const moved = await profileReorder(id, list, order);
+    const now = cleanProfiles((await mySnapshot(name)).profiles).map((x) => x.name);
+    delete S.cache.overview;
+    if (now.join('\n') !== order.join('\n')) return { ok: true, note: `已重新存入 ${moved} 個配置，但遊戲顯示的順序和你排的不同（遊戲可能有自己的排序方式）` };
+    return { ok: true, note: moved ? `已照新順序排好（重新存入 ${moved} 個配置）` : '順序沒有改變' };
+  }
+
+  // ── 電腦版 v0.27.86（手機版 Android v0.16.0／iOS 腳本 v0.10.0） 掛機設定各區塊「套用到全部角色」（使用者要求）：區塊與欄位固定在這裡，呼叫端只能選區塊 ──
+  // 欄位依遊戲自己的「匯出掛機設定」分組與各區塊會改的欄位（index-*.js，2026-12-25 讀取）。
+  // part：整個欄位照來源角色；sub：只搬那個欄位裡的幾個子欄位（其餘保留目標角色自己的）。
+  const SECTIONS = {
+    rest: { title: '休息與撿取', part: ['sit', 'autoLoot', 'lootRule', 'lootFilter', 'rarePickup', 'autoDiscard'], sub: { lootPriority: ['rare'] } },
+    rare: { title: '必撿稀有掉落', part: ['rarePickup'], sub: {} },   // v0.27.91 只搬必撿清單（道具編號陣列）
+    escape: { title: '逃生（瞬移與回城）', part: ['escape', 'siegeThreshold', 'autoResumeAfterDeath', 'deathLimit', 'stopAtLv', 'autoReturnAfterWing', 'autoWarpPortal'], sub: {} },
+    monsters: { title: '怪物控制', part: ['monsterRules', 'lureCount'], sub: {} },
+    weight: { title: '回城與負重', part: ['supplyWeightPercent', 'stopOnOverweight', 'autoRepair'], sub: { autoStorage: ['enabled', 'abovePercent', 'onReturn'] } },
+    items: { title: '道具設定', part: ['autoLoot', 'lootFilter', 'lootRule', 'lootPriority', 'rarePickup', 'autoDiscard', 'autoStorage', 'restock', 'townBuy', 'autoSell', 'supplyWeightPercent', 'autoRepair', 'autoBuy', 'autoIdentify'], sub: {},
+      recovery: ['hpPotion', 'spPotion', 'buffPotion', 'cureItems', 'recovery', 'sit'] },
+    map: { title: '掛機地圖', part: ['lockMap'], sub: {} },
+  };
+  function sectionKeys(section, recovery) {
+    const d = Object.prototype.hasOwnProperty.call(SECTIONS, section) ? SECTIONS[section] : null;
+    if (!d) throw new ApiError('BAD_COMMAND', '不支援的設定區塊');
+    return { d, part: d.part.concat(recovery === true && d.recovery ? d.recovery : []) };
+  }
+  // 讀這隻角色「已套用」的設定裡這個區塊的欄位（沒設定的欄位是 null＝目標角色也會清掉）
+  async function sectionGet(name, section, recovery) {
+    const { d, part } = sectionKeys(section, recovery);
+    const { c } = await findMe(name, false);
+    const id = Number(c.id);
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const cfg = g && g.snapshot && g.snapshot.config;
+    if (Number(g && g.characterId) !== id || !cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new ApiError('NO_CONFIG', '讀不到掛機設定');
+    const out = {};
+    for (const k of part) out[k] = cfg[k] === undefined ? null : cfg[k];
+    for (const [k, fields] of Object.entries(d.sub)) {
+      const src = cfg[k] && typeof cfg[k] === 'object' && !Array.isArray(cfg[k]) ? cfg[k] : {};
+      const o = {};
+      for (const f of fields) o[f] = src[f] === undefined ? null : src[f];
+      out[k] = o;
+    }
+    if (JSON.stringify(out).length > 300000) throw new ApiError('TOO_BIG', '設定太大');
+    return { ok: true, title: d.title, values: out };
+  }
+  // 把來源角色這個區塊的欄位寫到這隻角色（只動這個區塊的欄位，其他設定不變）
+  async function sectionPush(name, section, values, recovery) {
+    const { d, part } = sectionKeys(section, recovery);
+    if (!values || typeof values !== 'object' || Array.isArray(values) || JSON.stringify(values).length > 300000) throw new ApiError('BAD_COMMAND', '設定內容不正確');
+    if (section === 'map' && values.lockMap !== null && (typeof values.lockMap !== 'string' || !/^[a-z0-9_]{1,40}$/.test(values.lockMap))) throw new ApiError('BAD_COMMAND', '地圖代碼不正確');
+    return editConfig(name, (cfg) => {
+      const patch = {};
+      let changed = false;
+      for (const k of part) {
+        if (!Object.prototype.hasOwnProperty.call(values, k)) continue;
+        const v = values[k] === null ? undefined : values[k];
+        if (JSON.stringify(cfg[k]) !== JSON.stringify(v)) changed = true;
+        patch[k] = v;
+      }
+      for (const [k, fields] of Object.entries(d.sub)) {
+        const src = values[k] && typeof values[k] === 'object' && !Array.isArray(values[k]) ? values[k] : null;
+        if (!src) continue;
+        const cur = cfg[k] && typeof cfg[k] === 'object' && !Array.isArray(cfg[k]) ? cfg[k] : {};
+        const next = Object.assign({}, cur);
+        for (const f of fields) { if (src[f] === null || src[f] === undefined) delete next[f]; else next[f] = src[f]; }
+        if (JSON.stringify(cur) !== JSON.stringify(next)) changed = true;
+        patch[k] = next;
+      }
+      return changed ? { patch, note: '已套用' } : { skip: '設定原本就一樣' };
+    });
+  }
+
   const who = a.id != null ? { id: a.id, name: a.name } : a.name;
   const tasks = {
     roster: () => roster(!!a.force),
@@ -8282,6 +8479,10 @@
     lockMap: () => lockMap(who, a.mapId),
     brief: () => brief(who, !!a.force, !!a.live).then((b) => Object.assign({ ok: true }, b)),
     command: () => command(who, a.command),
+    sectionGet: () => sectionGet(who, a.section, a.recovery === true),
+    sectionPush: () => sectionPush(who, a.section, a.values, a.recovery === true),
+    profileRename: () => profileRename(who, a.from, a.to),
+    profileOrder: () => profileOrder(who, a.order),
   };
 
   if (op === 'begin') {
@@ -8369,6 +8570,7 @@
 //  3. 配置檔「→ 全角色」：選好配置後按，勾選角色、確認兩次，存到每隻角色（同名覆寫）並套用
 //  4. 隨地圖自動設定：掛機設定「道具設定」下方；掛機地圖會掉、但還沒設定過的道具照分類設定
 //  5. 存取錢：回到城鎮馬上存／領、每 3 分鐘檢查一次；掛機因為錢不夠被遊戲停下、領到錢後重新開始掛機
+//  6. （Android v0.16.0／iOS 腳本 v0.10.0，電腦版 v0.27.86～v0.27.91）掛機設定各區塊與「必撿稀有掉落」的「套用到全部角色」、配置「改名」「排序」
 // 設定（存取錢、開關）由 App／腳本面板每次呼叫時帶入；隨地圖自動設定的分類存在這個網站的 localStorage（pqm.plus.mapItems，同一個帳號共用）。
 // 依賴：window.__pqApi（game_api.js：只允許固定的讀取路徑與指令，同一頁兩次請求至少隔 0.7 秒）、window.__pqCharName（character_name.js，選用）。
 // 只在 https://playpq.com 的最上層頁面；不讀 Cookie、不碰登入表單；道具與配置都用遊戲 API 改（帶設定版本號，不會蓋掉別處的修改）。
@@ -8817,6 +9019,167 @@
     }
   }
 
+  // ───────── 6 掛機設定各區塊「套用到全部角色」、配置改名／排序（電腦版 v0.27.86～v0.27.91） ─────────
+  // 用的是已經按「套用設定」存好的設定：頁面上還有沒按「套用設定」的修改時先提醒，不送出
+  const dirty = () => {
+    const bar = document.querySelector('[aria-label="套用設定（底部）"]');
+    return !!bar && visible(bar) && (bar.textContent || '').includes('有尚未套用的修改');
+  };
+  const SECTION_TITLES = [
+    ['逃生（瞬移與回城）', 'escape'], ['怪物控制（每隻怪物的打法）', 'monsters'],
+    ['回城與負重', 'weight'], ['道具設定（使用、補給、回城賣、存倉）', 'items'], ['掛機地圖', 'map'],
+  ];
+  const SBTN = 'data-pq-plus-section';
+  let sectionBusy = false;
+  async function sectionAll(section, recovery) {
+    if (sectionBusy) { toast('上一個「套用到全部角色」還在處理中', true); return; }
+    if (dirty()) { toast('頁面上還有沒按「套用設定」的修改：請先按下方「套用設定」，再按「套用到全部角色」', true, 6000); return; }
+    sectionBusy = true;
+    try {
+      toast('讀取目前角色的設定…', false, 0);
+      let got;
+      try { got = await meApi('sectionGet', { section, recovery: !!recovery }); }
+      catch (e) { toast('讀不到目前角色的設定：' + e.message, true, 8000); return; }
+      const title = got.title || section;
+      const picked = await pickChars(`「${title}」套用到全部角色`,
+        `勾選要套用的角色：只把「${title}」這一塊改成和目前角色一樣（用的是已按「套用設定」存好的內容），其他掛機設定不變。`, '下一步');
+      if (!picked) return;
+      const chars = picked.filter((c) => !(P.me.id && c.id === P.me.id));
+      if (!chars.length) { toast('沒有勾選其他角色', true); return; }
+      if (!await ask('套用到全部角色（確認）', `確定要把「${title}」套用到這 ${chars.length} 隻角色嗎？\n${chars.map((c) => c.name).join('、')}`, '套用', true)) return;
+      const lines = [];
+      let done = 0, same = 0, failed = 0;
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        toast(`「${title}」套用到全部角色：處理中 ${i + 1}/${chars.length}（${ch.name}）…`, false, 0);
+        try {
+          const r = await charApi(ch, 'sectionPush', { section, values: got.values, recovery: !!recovery });
+          if (r.changed) { done++; lines.push(`${ch.name}：已套用`); } else { same++; lines.push(`${ch.name}：${r.note || '設定原本就一樣'}`); }
+        } catch (e) { failed++; lines.push(`${ch.name}：失敗（${e.message}）`); }
+      }
+      if (toastBox) { toastBox.remove(); toastBox = null; }
+      const head = `已套用 ${done} 隻` + (same ? `、原本就一樣 ${same} 隻` : '') + (failed ? `、失敗 ${failed} 隻` : '');
+      log(`「${title}」套用到全部角色：${head}`);
+      report(`「${title}」套用到全部角色`, [head, ''].concat(lines), failed > 0);
+    } finally { sectionBusy = false; }
+  }
+  function sectionButton(id, onClick, css) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'xp-btn small';
+    b.setAttribute(SBTN, id);
+    b.setAttribute(MARK, '1');
+    b.textContent = '套用到全部角色';
+    b.style.cssText = css;
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClick(); });
+    return b;
+  }
+  const RARE_RE = /^必撿稀有掉落（\d+ 項）$/;
+  function scanSections() {
+    const on = P.cfg.profileAll;
+    for (const lg of document.querySelectorAll('fieldset.xp-group > legend.legend')) {
+      const old = lg.querySelector('[' + SBTN + ']');
+      if (!on) { if (old) old.remove(); continue; }
+      if (old) continue;
+      const title = norm(lg.textContent).replace(/^[▼▶]\s*/, '');
+      const hit = SECTION_TITLES.find((x) => x[0] === title);
+      if (!hit || !lg.parentElement || lg.parentElement.tagName !== 'FIELDSET') continue;
+      const box = lg.parentElement;
+      if (getComputedStyle(lg).position === 'static') lg.style.position = 'relative';
+      lg.appendChild(sectionButton(hit[1], () => {
+        let recovery = false;
+        if (hit[1] === 'items') { const chk = box.querySelector('[aria-label="道具設定的複製與匯出匯入"] input[type="checkbox"]'); recovery = !!(chk && chk.checked); }
+        sectionAll(hit[1], recovery);
+      }, 'position:absolute;right:6px;top:50%;transform:translateY(-50%);z-index:2;font-size:11px;font-weight:400;padding:0 6px;line-height:18px'));
+    }
+    for (const bd of document.querySelectorAll('div > b')) {
+      if (!RARE_RE.test(norm(bd.textContent))) continue;
+      const row = bd.parentElement;
+      const old = row.querySelector('[' + SBTN + ']');
+      if (!on) { if (old) old.remove(); continue; }
+      if (!old) row.appendChild(sectionButton('rare', () => sectionAll('rare', false), 'margin-left:auto;font-size:11px;font-weight:400;padding:0 6px;line-height:18px'));
+    }
+  }
+
+  // 配置「改名」「排序」：遊戲沒有改名／排序，用遊戲 API 的另存與刪除幫你做（設定內容不變）
+  const RSBTN = 'data-pq-plus-profile-rs';
+  const profileNames = (select) => [...select.options].map((o) => o.value).filter((v) => v);
+  async function profileRename(select) {
+    const from = norm(select.value);
+    if (!from) { toast('請先在「選擇配置」選一個配置', true); return; }
+    const m = modal(`配置「${from}」改名`);
+    const c = theme();
+    const input = el('input', `width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid ${c.line};border-radius:8px;background:${c.btn};color:${c.fg};font:inherit;font-size:15px`);
+    input.maxLength = 20;
+    input.value = from;
+    m.add(input);
+    m.note('設定內容與位置不變（程式會另存成新名稱、再刪掉舊的）。');
+    const go = async () => {
+      const to = norm(input.value);
+      if (!to) { toast('請輸入新的名稱', true); return; }
+      if (to === from) { m.close(); return; }
+      if (profileNames(select).includes(to)) { toast(`已經有「${to}」，請換一個名稱`, true); return; }
+      m.close();
+      toast(`配置「${from}」改名中…`, false, 0);
+      try { const r = await meApi('profileRename', { from, to }); toast(r.note || '完成', false, 6000); }
+      catch (e) { toast('改名失敗：' + e.message, true, 8000); }
+    };
+    m.add(button('改名', go, { primary: true }));
+    m.add(button('取消', () => m.close()));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    setTimeout(() => { input.focus(); input.select(); }, 50);
+  }
+  function profileSort(select) {
+    let list = profileNames(select);
+    if (list.length < 2) { toast('配置少於 2 個，不用排序', true); return; }
+    const before = list.join('\n');
+    const m = modal('配置排序');
+    const c = theme();
+    const box = el('div', '');
+    m.add(box);
+    const draw = () => {
+      while (box.firstChild) box.firstChild.remove();
+      list.forEach((n, i) => {
+        const row = el('div', `display:flex;align-items:center;gap:6px;min-height:40px;border-bottom:1px solid ${c.line}`);
+        row.append(el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', `${i + 1}. ${n}`));
+        const mk = (t, dis, fn) => { const b = button(t, fn, { disabled: dis }); b.style.cssText += ';width:44px;text-align:center;margin:2px 0'; return b; };
+        row.append(mk('▲', i === 0, () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); }));
+        row.append(mk('▼', i === list.length - 1, () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); }));
+        box.append(row);
+      });
+    };
+    draw();
+    m.note('按「儲存排序」後，程式會照新順序把配置重新存一次（設定內容不變，每個約 2 秒）。');
+    m.add(button('依名稱排序', () => { list = [...list].sort((a, b) => a.localeCompare(b, 'zh-Hant')); draw(); }));
+    m.add(button('儲存排序', async () => {
+      if (list.join('\n') === before) { m.close(); return; }
+      m.close();
+      toast('配置排序中…（每個配置約 2 秒）', false, 0);
+      try { const r = await meApi('profileOrder', { order: list }); toast(r.note || '完成', false, 8000); }
+      catch (e) { toast('排序失敗：' + e.message, true, 8000); }
+    }, { primary: true }));
+    m.add(button('取消', () => m.close()));
+  }
+  function scanProfileRs() {
+    for (const s of document.querySelectorAll('select[aria-label="選擇配置"]')) {
+      const row = s.parentElement;
+      if (!row) continue;
+      const old = [...row.querySelectorAll('[' + RSBTN + ']')];
+      if (!P.cfg.profileAll) { old.forEach((b) => b.remove()); continue; }
+      if (old.length) continue;
+      for (const [id, text, fn] of [['rename', '改名', profileRename], ['sort', '排序', profileSort]]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'xp-btn';
+        b.setAttribute(RSBTN, id);
+        b.setAttribute(MARK, '1');
+        b.textContent = text;
+        b.addEventListener('click', (e) => { e.preventDefault(); fn(s); });
+        row.appendChild(b);
+      }
+    }
+  }
+
   // ───────── 4 隨地圖自動設定 ─────────
   const MI_KEY = 'pqm.plus.mapItems';
   const CATS = [['consumable', '消耗品'], ['equipment', '裝備'], ['card', '卡片'], ['junk', '雜物'], ['other', '其他']];
@@ -8985,7 +9348,7 @@
   P.drain = () => { const out = P.logs.slice(); P.logs.length = 0; return out; };
 
   // 畫面變化時補上按鈕／區塊（停 0.3 秒才檢查一次）
-  function scan() { scanProfile(); scanMapItems(); if (P.touchStyle) P.touchStyle.disabled = !P.cfg.itemMenu; if (picking) showPickBar(); }
+  function scan() { scanProfile(); scanProfileRs(); scanSections(); scanMapItems(); if (P.touchStyle) P.touchStyle.disabled = !P.cfg.itemMenu; if (picking) showPickBar(); }
   P.onCfg = scan;
   let pending = 0;
   new MutationObserver(() => { if (pending) return; pending = setTimeout(() => { pending = 0; scan(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true });
