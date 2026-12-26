@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.1
+// @version      0.11.2
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -7479,7 +7479,7 @@
 // [原始腳本標頭]
 // 原始 @name         PQ 技能加點與寵物補給增強器
 // 原始 @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// 原始 @version      1.30.0-mgb1
+// 原始 @version      1.42.5-mgb
 // 原始 @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // 原始 @author       Mark Jheng
 // 原始 @match        https://playpq.com/*
@@ -7489,13 +7489,13 @@
 // 原始 @downloadURL  https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-skill-pet-enhancer.user.js
 // 原始 @updateURL    https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-skill-pet-enhancer.user.js
 // [原始腳本標頭結束]
-// P文字冒險Q極簡瀏覽器內建版本（Android v0.17.1／iOS 腳本 v0.11.1）：原作者 Mark Jheng 的 v1.30.0（作者同意內建）。
-// mgb1 只改切換速度：技能樹計算結果記住、頁面切回時立即處理（不等 30 毫秒計時）、處理前先藏住原本列表避免閃一下、開網頁後預先讀資料。
+// P文字冒險Q極簡瀏覽器內建版本（Android v0.17.2／iOS 腳本 v0.11.2）：原作者 Mark Jheng 的 v1.42.5（作者同意內建），內容是作者原版。
+// v1.42.5 已修正舊版點職業／技能分頁會自己一直重畫、讓網頁卡死的問題；這裡只加上極簡瀏覽器的網站檢查。
 
 (function () {
   "use strict";
-  if (window.location.hostname !== 'playpq.com') return;   // mgb1：只在遊戲網站執行（極簡瀏覽器的檢查規則）
 
+  if (window.location.hostname !== 'playpq.com') return;   // 只在遊戲網站執行（極簡瀏覽器的檢查規則）
   if (window.__pqTmSkillPetLoaded) return;
   window.__pqTmSkillPetLoaded = true;
 
@@ -7570,7 +7570,7 @@
     if (!document.getElementById("pq-tm-skill-pet-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-skill-pet-style";
-      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-preview-group {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-sk-preview-group[hidden] {\n  display: none !important;\n}\n\n.pq-sk-preview-btn {\n  font-weight: 700;\n  color: #6d28d9;\n  border-color: rgba(139, 92, 246, 0.45) !important;\n  background: rgba(139, 92, 246, 0.12) !important;\n}\n\n.pq-sk-branch-btn[aria-pressed=\"true\"] {\n  background: rgba(139, 92, 246, 0.22) !important;\n  border-color: rgba(139, 92, 246, 0.65) !important;\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-preview-exit-btn {\n  color: var(--text-dim, #64748b);\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-pts-pill.is-sim {\n  background: rgba(139, 92, 246, 0.16);\n  border-color: rgba(139, 92, 246, 0.45);\n  color: #6d28d9;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: minmax(268px, 0.95fr) minmax(280px, 1.05fr);\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-sim-badge {\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-sim-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #6d28d9;\n  background: rgba(139, 92, 246, 0.12);\n  border-bottom: 1px solid rgba(139, 92, 246, 0.32);\n}\n\n.pq-sk-sim-note.is-ready {\n  color: var(--ok, #16a34a);\n  background: rgba(34, 197, 94, 0.12);\n  border-bottom-color: rgba(34, 197, 94, 0.32);\n}\n\n.pq-sk-sim-note.is-warn {\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom-color: rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar.is-sim {\n  border-color: rgba(139, 92, 246, 0.55);\n}\n\n.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #6d28d9;\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: 310px;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-sim-note.is-warn,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n  .pq-sk-preview-btn,\n  .pq-sk-branch-btn[aria-pressed=\"true\"],\n  .pq-sk-pts-pill.is-sim,\n  .pq-sk-col-spent.is-sim-badge,\n  .pq-sk-sim-note:not(.is-ready):not(.is-warn),\n  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }\n}\n\nhtml.night .pq-sk-preview-btn,\nhtml.night .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml.night .pq-sk-pts-pill.is-sim,\nhtml.night .pq-sk-col-spent.is-sim-badge,\nhtml.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nhtml[data-theme=\"dark\"] .pq-sk-preview-btn,\nhtml[data-theme=\"dark\"] .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml[data-theme=\"dark\"] .pq-sk-pts-pill.is-sim,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-sim-badge,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml[data-theme=\"dark\"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nbody.dark .pq-sk-preview-btn,\nbody.dark .pq-sk-branch-btn[aria-pressed=\"true\"],\nbody.dark .pq-sk-pts-pill.is-sim,\nbody.dark .pq-sk-col-spent.is-sim-badge,\nbody.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nbody.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #c4b5fd;\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-sim-note.is-warn,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-sim-note.is-warn,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
+      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-novice-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11.5px;\n  color: var(--text-dim, #64748b);\n  cursor: pointer;\n  user-select: none;\n  white-space: nowrap;\n}\n\n.pq-sk-novice-toggle[hidden] {\n  display: none !important;\n}\n\n.pq-sk-novice-cb {\n  margin: 0;\n  cursor: pointer;\n}\n\n.pq-sk-preview-group {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-sk-preview-group[hidden] {\n  display: none !important;\n}\n\n.pq-sk-preview-btn {\n  font-weight: 700;\n  color: #6d28d9;\n  border-color: rgba(139, 92, 246, 0.45) !important;\n  background: rgba(139, 92, 246, 0.12) !important;\n}\n\n.pq-sk-branch-btn[aria-pressed=\"true\"] {\n  background: rgba(139, 92, 246, 0.22) !important;\n  border-color: rgba(139, 92, 246, 0.65) !important;\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-preview-exit-btn {\n  color: var(--text-dim, #64748b);\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-pts-pill.is-sim {\n  background: rgba(139, 92, 246, 0.16);\n  border-color: rgba(139, 92, 246, 0.45);\n  color: #6d28d9;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: repeat(2, minmax(272px, 1fr));\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-sim-badge {\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-sim-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #6d28d9;\n  background: rgba(139, 92, 246, 0.12);\n  border-bottom: 1px solid rgba(139, 92, 246, 0.32);\n}\n\n.pq-sk-sim-note.is-ready {\n  color: var(--ok, #16a34a);\n  background: rgba(34, 197, 94, 0.12);\n  border-bottom-color: rgba(34, 197, 94, 0.32);\n}\n\n.pq-sk-sim-note.is-warn {\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom-color: rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar.is-sim {\n  border-color: rgba(139, 92, 246, 0.55);\n}\n\n.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #6d28d9;\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: 310px;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-sim-note.is-warn,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n  .pq-sk-preview-btn,\n  .pq-sk-branch-btn[aria-pressed=\"true\"],\n  .pq-sk-pts-pill.is-sim,\n  .pq-sk-col-spent.is-sim-badge,\n  .pq-sk-sim-note:not(.is-ready):not(.is-warn),\n  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }\n}\n\nhtml.night .pq-sk-preview-btn,\nhtml.night .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml.night .pq-sk-pts-pill.is-sim,\nhtml.night .pq-sk-col-spent.is-sim-badge,\nhtml.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nhtml[data-theme=\"dark\"] .pq-sk-preview-btn,\nhtml[data-theme=\"dark\"] .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml[data-theme=\"dark\"] .pq-sk-pts-pill.is-sim,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-sim-badge,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml[data-theme=\"dark\"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nbody.dark .pq-sk-preview-btn,\nbody.dark .pq-sk-branch-btn[aria-pressed=\"true\"],\nbody.dark .pq-sk-pts-pill.is-sim,\nbody.dark .pq-sk-col-spent.is-sim-badge,\nbody.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nbody.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #c4b5fd;\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-sim-note.is-warn,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-sim-note.is-warn,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
@@ -8213,9 +8213,11 @@
     const shops = readKey("shops", []);
     const homunculi = readKey("homunculi", []);
     const pets = readKey("pets", []);
+    const produce = readKey("produce", []);
+    const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, refine, refineServices };
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -8420,6 +8422,8 @@
     const shops = Array.isArray(pack.shops) ? pack.shops : [];
     const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
     const pets = Array.isArray(pack.pets) ? pack.pets : [];
+    const produce = Array.isArray(pack.produce) ? pack.produce : [];
+    const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
 
@@ -8496,15 +8500,44 @@
       mapDrops[m.id] = [...cards, ...norms];
     }
 
-    // 2. monsterLabels & monsterMeta & dropCatalog.monsters
+    // 2. monsterLabels & monsterMeta & monsterDetails & dropCatalog.monsters
     const monsterLabels = {};
     const monsterMeta = {};
+    const monsterDetails = {};
     const dropCatalogMonsters = {};
     for (const mob of monsters) {
       const name = resolver.monsterName(mob);
       const idStr = String(mob.id);
+      const lv = Number(mob.lv) || 1;
+      const st = mob.stats && typeof mob.stats === "object" ? mob.stats : {};
+      const str = Number(st.str) || 0;
+      const agi = Number(st.agi) || 0;
+      const vit = Number(st.vit) || 0;
+      const intl = Number(st.int) || 0;
+      const dex = Number(st.dex) || 0;
+      const luk = Number(st.luk) || 0;
+      const atkMin = Array.isArray(mob.atk) ? (Number(mob.atk[0]) || 0) : 0;
+      const atkMax = Array.isArray(mob.atk) ? (Number(mob.atk[1]) || atkMin) : atkMin;
       monsterLabels[idStr] = name;
-      monsterMeta[idStr] = [name, mob.lv || 1, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterMeta[idStr] = [name, lv, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterDetails[idStr] = [
+        Number(mob.hp) || 0,
+        atkMin,
+        atkMax,
+        Number(mob.def) || 0,
+        Number(mob.mdef) || 0,
+        Number(mob.elementLv) || 1,
+        Number(mob.baseExp) || 0,
+        Number(mob.jobExp) || 0,
+        mob.mvpExp != null ? Number(mob.mvpExp) : 0,
+        lv + dex,
+        lv + agi,
+        Number(mob.range) || 1,
+        Number(mob.attackDelay) || 0,
+        Number(mob.walkSpeed) || 0,
+        mob.stationary ? 1 : 0,
+        [str, agi, vit, intl, dex, luk],
+      ];
       const bossCode = mob.boss === "mvp" ? 2 : mob.boss === "boss" ? 1 : 0;
       const aggro = mob.behavior === "aggressive" ? 1 : 0;
       const drops = [];
@@ -8512,7 +8545,7 @@
       if (mob.card && mob.card.itemId) drops.push([mob.card.itemId, mob.card.rate || 1, 1]);
       for (const d of (mob.mvpDrops || [])) drops.push([d.itemId, d.rate || 0, 2]);
       dropCatalogMonsters[idStr] = [
-        name, mob.lv || 1, bossCode, aggro,
+        name, lv, bossCode, aggro,
         mob.element || "neutral", mob.race || "formless", mob.size || "medium",
         drops,
       ];
@@ -8534,8 +8567,9 @@
       skillDetails[s.id] = detail;
     }
 
-    // 4. itemLabels, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
+    // 4. itemLabels, itemDetails, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
     const itemLabels = [];
+    const itemDetails = {};
     const dropCatalogItems = {};
     const logItems = {};
     const marketSlots = {};
@@ -8562,6 +8596,20 @@
       itemLabels.push([it.id, displayName, tag]);
       logItems[idStr] = displayName;
       dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0, Number(it.cardSlots) || 0];
+      const itemDet = {};
+      if (it.desc) itemDet.desc = String(it.desc);
+      if (it.atk) itemDet.atk = Number(it.atk);
+      if (it.def !== undefined && it.def !== null) itemDet.def = Number(it.def);
+      if (it.weaponLevel) itemDet.wLv = Number(it.weaponLevel);
+      if (Array.isArray(it.slots) && it.slots.length) itemDet.slots = it.slots.map(String);
+      if (it.slotType) itemDet.slotType = String(it.slotType);
+      if (it.element) itemDet.ele = String(it.element);
+      if (it.buy) itemDet.buy = Number(it.buy);
+      if (it.noSell) itemDet.noSell = 1;
+      if (it.noTrade) itemDet.noTrade = 1;
+      if (it.refineable) itemDet.refineable = 1;
+      if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
       marketWeights[idStr] = w;
@@ -8770,6 +8818,210 @@
       };
     }
 
+    // 7c. itemSupplyMeta (per-item potion uses & shop buyability for backpack quick config)
+    const itemSupplyMeta = {};
+    for (const it of items) {
+      if (!it || !Number.isInteger(Number(it.id)) || Number(it.id) <= 0) continue;
+      const iid = Number(it.id);
+      const cat = String(it.category || "etc");
+      if (cat === "equipment") continue;
+      const uses = [];
+      if (cat === "consumable" && it.effect && typeof it.effect === "object") {
+        if (it.effect.healHp || it.effect.healHpPercent || it.effect.castSkill?.skill === "AL_HEAL") uses.push("hp");
+        if (it.effect.healSp || it.effect.healSpPercent) uses.push("sp");
+        if (it.effect.buff) uses.push("buff");
+      }
+      const inShop = shopMinPriceByItem.has(iid);
+      const inUniversal = universalShopSet.has(iid);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(iid)
+        : (inUniversal && Number.isFinite(Number(it.buy)) ? Number(it.buy) : null);
+      itemSupplyMeta[String(iid)] = {
+        n: resolver.itemName(it),
+        c: cat,
+        ...(uses.length ? { u: uses } : {}),
+        ...(shopBuyable ? { s: 1 } : {}),
+        ...(shopPrice != null ? { p: shopPrice } : {}),
+      };
+    }
+
+    // 7d. craftCatalog (ALL produce recipes: Alchemist, Blacksmith, Priest, Assassin, Sage + Archer arrows + tools + shops)
+    //     plus pharmacyCatalog slice preserved for backwards compatibility.
+    const MEDICINE_BOWL_ID = 7134;
+    const EXTRA_CRAFT_IDS = [MEDICINE_BOWL_ID, 986, 987, 988, 989, 994, 995, 996, 997, 1000];
+    const skillById = new Map(skills.map((s) => [s.id, s]));
+    const craftReferencedIds = new Set(EXTRA_CRAFT_IDS);
+    const produceTools = [];
+    for (const it of items) {
+      if (it && it.produceTool != null && Number.isFinite(Number(it.produceTool))) {
+        const tid = Number(it.id);
+        craftReferencedIds.add(tid);
+        produceTools.push({
+          id: tid,
+          lv: Number(it.produceTool),
+          n: resolver.itemName(it),
+          w: Number(it.weight) || 0,
+        });
+      }
+    }
+    produceTools.sort((a, b) => a.lv - b.lv || a.id - b.id);
+
+    const quiverArrowsSet = new Set();
+    for (const it of items) {
+      if (
+        it
+        && it.category === "consumable"
+        && it.effect?.bundle
+        && Number(it.effect.bundle.qty) === 500
+      ) {
+        const target = itemById.get(Number(it.effect.bundle.itemId));
+        if (target && target.category === "ammo") {
+          quiverArrowsSet.add(Number(target.id));
+        }
+      }
+    }
+
+    const produceRecipes = [];
+    const pharmacyRecipes = [];
+    for (const r of produce) {
+      if (!r || !r.skill || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
+      const prodId = Number(r.item);
+      const prodItem = itemById.get(prodId);
+      const skId = String(r.skill);
+      const skRec = skillById.get(skId);
+      const spArr = Array.isArray(skRec?.sp) ? skRec.sp.map((x) => Math.max(0, Number(x) || 0)) : [];
+      const mats = (Array.isArray(r.mats) ? r.mats : [])
+        .map((m) => ({
+          item: Number(m?.item),
+          qty: Math.max(0, Math.floor(Number(m?.qty) || 0)),
+        }))
+        .filter((m) => Number.isInteger(m.item) && m.item > 0);
+      craftReferencedIds.add(prodId);
+      for (const m of mats) craftReferencedIds.add(m.item);
+      const entry = {
+        item: prodId,
+        name: prodItem ? resolver.itemName(prodItem) : `#${prodId}`,
+        skill: skId,
+        skillName: skRec ? resolver.skillName(skRec) : (skillLabels[skId] || skId),
+        skillLv: Math.max(1, Math.floor(Number(r.skillLv) || 1)),
+        itemLv: Math.max(0, Math.floor(Number(r.itemLv) || 0)),
+        sp: spArr,
+        weight: Number(prodItem?.weight) || 0,
+        category: String(prodItem?.category || "etc"),
+        mats,
+      };
+      produceRecipes.push(entry);
+      if (skId === "AM_PHARMACY") {
+        pharmacyRecipes.push({
+          item: entry.item,
+          name: entry.name,
+          skillLv: entry.skillLv,
+          weight: entry.weight,
+          mats: entry.mats,
+        });
+      }
+    }
+    produceRecipes.sort((a, b) => a.skill.localeCompare(b.skill) || a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+    pharmacyRecipes.sort((a, b) => a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+
+    const arrowRecipes = [];
+    for (const a of arrows) {
+      const srcId = Number(a?.source);
+      if (!Number.isInteger(srcId) || srcId <= 0 || !Array.isArray(a?.make) || !a.make.length) continue;
+      const srcItem = itemById.get(srcId);
+      craftReferencedIds.add(srcId);
+      const make = [];
+      for (const mk of a.make) {
+        const aid = Number(mk?.itemId);
+        const aq = Math.max(1, Math.floor(Number(mk?.qty) || 0));
+        if (!Number.isInteger(aid) || aid <= 0) continue;
+        craftReferencedIds.add(aid);
+        const ait = itemById.get(aid);
+        make.push({
+          itemId: aid,
+          name: ait ? resolver.itemName(ait) : `#${aid}`,
+          qty: aq,
+          sell: Number(ait?.sell) || 0,
+          noSell: Boolean(ait?.noSell),
+          quiverable: quiverArrowsSet.has(aid),
+        });
+      }
+      if (make.length) {
+        arrowRecipes.push({
+          source: srcId,
+          sourceName: srcItem ? resolver.itemName(srcItem) : `#${srcId}`,
+          make,
+        });
+      }
+    }
+    arrowRecipes.sort((a, b) => a.sourceName.localeCompare(b.sourceName, "zh-Hant") || a.source - b.source);
+
+    const craftItems = {};
+    const craftShops = {};
+    const townShopsByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !sh.town || !Array.isArray(sh.items)) continue;
+      const townId = String(sh.town);
+      const townName = marketTowns[townId] || townId;
+      for (const entry of sh.items) {
+        const iid = Number(entry?.itemId);
+        const price = Number(entry?.price);
+        if (!craftReferencedIds.has(iid) || !Number.isFinite(price)) continue;
+        if (!townShopsByItem.has(iid)) townShopsByItem.set(iid, []);
+        const list = townShopsByItem.get(iid);
+        if (!list.some((x) => x.town === townId && x.shop === sh.id)) {
+          list.push({
+            town: townId,
+            townName,
+            shop: String(sh.id),
+            name: String(sh.name || sh.id),
+            price,
+            noDiscount: Boolean(sh.noDiscount),
+          });
+        }
+      }
+    }
+    for (const iid of craftReferencedIds) {
+      const it = itemById.get(iid);
+      const key = String(iid);
+      craftItems[key] = {
+        n: it ? resolver.itemName(it) : `#${iid}`,
+        w: Number(it?.weight) || 0,
+        buy: Number.isFinite(Number(it?.buy)) ? Number(it.buy) : 0,
+        sell: Number.isFinite(Number(it?.sell)) ? Number(it.sell) : 0,
+        ...(it?.noSell ? { noSell: 1 } : {}),
+        ...(it?.category ? { c: String(it.category) } : {}),
+      };
+      const isGeneral = universalShopSet.has(iid);
+      const tShops = townShopsByItem.get(iid) || [];
+      if (isGeneral || tShops.length) {
+        craftShops[key] = {
+          general: isGeneral,
+          generalPrice: isGeneral && Number.isFinite(Number(it?.buy)) ? Number(it.buy) : null,
+          townShops: tShops,
+        };
+      }
+    }
+
+    const craftCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      produceTools,
+      quiverArrows: [...quiverArrowsSet],
+      produceRecipes,
+      arrowRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+    const pharmacyCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      recipes: pharmacyRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+
     const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
       stage: s.stage,
       ep: s.ep || "",
@@ -8802,14 +9054,19 @@
       mapDrops,
       monsterLabels,
       monsterMeta,
+      monsterDetails,
       skillLabels,
       skillDetails,
       skillTrees,
       jobLabels,
       homunLabels,
       petCatalog,
+      itemSupplyMeta,
+      pharmacyCatalog,
+      craftCatalog,
       worldMeta,
       itemLabels,
+      itemDetails,
       logEventLabels: {
         skills: skillLabels,
         statuses: logStatuses,
@@ -10849,6 +11106,318 @@
     return clearedMaps;
   }
 
+  // ============================================================================
+  // 15B. Local Extension Stash & Swap for Map Overrides (Bypass 12-slot cap)
+  // ============================================================================
+  const MAP_OVERRIDE_STASH_KEY = "pq_map_override_stash_v1";
+  const MAP_OVERRIDE_STASH_MAX = 200;
+  const MAP_OVERRIDES_MAX = 12;
+  const VALID_MONSTER_ACTIONS = new Set(["attack", "priority", "defend", "lure"]);
+  const VALID_MONSTER_ESCAPES = new Set(["sight", "attacked", "afterTarget"]);
+
+  function sanitizeMapOverrideEntry(entry, { allowEmpty = false } = {}) {
+    if (!entry || typeof entry !== "object") return null;
+    const rawMaps = Array.isArray(entry.maps) ? entry.maps : [];
+    const maps = [];
+    const seenMaps = new Set();
+    for (const m of rawMaps) {
+      const mid = String(m || "").trim();
+      if (!mid || !/^[a-z0-9_]{1,30}$/.test(mid) || seenMaps.has(mid)) continue;
+      seenMaps.add(mid);
+      maps.push(mid);
+      if (maps.length >= MAP_OVERRIDES_MAX) break;
+    }
+    if (!maps.length) return null;
+
+    const out = { maps };
+    const f = entry.lootFilter;
+    if (f && typeof f === "object" && (f.mode === "only" || f.mode === "except")) {
+      out.lootFilter = {
+        mode: f.mode,
+        items: uniqueIds(f.items || []).slice(0, OVERRIDE_LOOT_MAX),
+        ...(f.skipRare ? { skipRare: true } : {}),
+      };
+    }
+    const p = entry.lootPriority;
+    if (p && typeof p === "object") {
+      out.lootPriority = {
+        ...(p.rare ? { rare: true } : {}),
+        items: uniqueIds(p.items || []).slice(0, OVERRIDE_PICK_MAX),
+      };
+    }
+    if (Array.isArray(entry.rarePickup)) {
+      out.rarePickup = uniqueIds(entry.rarePickup).slice(0, OVERRIDE_PICK_MAX);
+    }
+    if (Array.isArray(entry.monsterRules)) {
+      const seenMon = new Set();
+      const rules = [];
+      for (const r of entry.monsterRules) {
+        const monId = Number(r?.monsterId);
+        if (!Number.isInteger(monId) || monId <= 0 || seenMon.has(monId)) continue;
+        if (!VALID_MONSTER_ACTIONS.has(r?.action)) continue;
+        seenMon.add(monId);
+        const rule = { monsterId: monId, action: r.action };
+        if (r.escape && VALID_MONSTER_ESCAPES.has(r.escape)) rule.escape = r.escape;
+        if (r.weight !== undefined && r.weight !== 1 && Number.isFinite(Number(r.weight))) {
+          rule.weight = Math.min(10, Math.max(0, Math.round(Number(r.weight) * 10) / 10));
+        }
+        if (r.minBaseLv) rule.minBaseLv = clampInt(r.minBaseLv, 1, 99, 1);
+        if (r.hpAbove) rule.hpAbove = clampInt(r.hpAbove, 1, 100, 1);
+        if (r.spAbove) rule.spAbove = clampInt(r.spAbove, 1, 100, 1);
+        rules.push(rule);
+        if (rules.length >= 40) break;
+      }
+      if (rules.length) out.monsterRules = rules;
+    }
+    if (!allowEmpty && !hasMapOverrideContent(out)) return null;
+    return out;
+  }
+
+  function summarizeMapOverrideEntry(entry, mapNameFn = (id) => id) {
+    const maps = Array.isArray(entry?.maps) ? entry.maps.filter(Boolean) : [];
+    const mapNames = maps.map((m) => String(mapNameFn(m) || m));
+    const monsterCount = Array.isArray(entry?.monsterRules) ? entry.monsterRules.length : 0;
+    const rareCount = Array.isArray(entry?.rarePickup) ? entry.rarePickup.length : 0;
+    const prioCount = Array.isArray(entry?.lootPriority?.items) ? entry.lootPriority.items.length : 0;
+    const prioRare = Boolean(entry?.lootPriority?.rare);
+    const filterCount = Array.isArray(entry?.lootFilter?.items) ? entry.lootFilter.items.length : 0;
+    const filterMode = entry?.lootFilter?.mode || "";
+    const lootCount = rareCount + prioCount + filterCount + (prioRare ? 1 : 0) + (entry?.lootFilter?.skipRare ? 1 : 0);
+    const hasLoot = Boolean(entry?.lootFilter || entry?.lootPriority || rareCount > 0);
+    const hasMonsters = monsterCount > 0;
+    const tags = [];
+    if (hasMonsters) tags.push(`怪${monsterCount}`);
+    if (rareCount) tags.push(`必撿${rareCount}`);
+    if (prioCount || prioRare) tags.push(`優先${prioCount}${prioRare ? "+稀" : ""}`);
+    if (filterMode === "only") tags.push(`只撿${filterCount}`);
+    else if (filterMode === "except") tags.push(filterCount ? `不撿${filterCount}` : "全撿");
+    return { maps, mapNames, monsterCount, lootCount, hasMonsters, hasLoot, tags };
+  }
+
+  function extractMapOverrideForStash(cfg, mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) return null;
+    const hit = cfg.mapOverrides.find((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (!hit) return null;
+    return sanitizeMapOverrideEntry({ ...clone(hit), maps: [mid] });
+  }
+
+  function extractMapOverrideEntryAt(cfg, index) {
+    if (!Array.isArray(cfg?.mapOverrides) || index < 0 || index >= cfg.mapOverrides.length) return null;
+    return sanitizeMapOverrideEntry(clone(cfg.mapOverrides[index]));
+  }
+
+  function normalizeMapOverrideStash(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seenIds = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const entry = sanitizeMapOverrideEntry(item.entry || item);
+      if (!entry) continue;
+      let id = String(item.id || "").trim();
+      if (!id || seenIds.has(id)) {
+        id = `ov_${Number(item.savedAt) || Date.now()}_${out.length}`;
+      }
+      seenIds.add(id);
+      const customLabel = String(item.customLabel || "").trim().slice(0, 40);
+      const label = String(item.label || "").trim().slice(0, 60);
+      const charName = String(item.charName || "").trim().slice(0, 40);
+      const savedAt = Number.isFinite(Number(item.savedAt)) ? Number(item.savedAt) : Date.now();
+      out.push({
+        id,
+        label,
+        customLabel,
+        maps: entry.maps.slice(),
+        entry,
+        charName,
+        savedAt,
+      });
+      if (out.length >= MAP_OVERRIDE_STASH_MAX) break;
+    }
+    out.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    return out;
+  }
+
+  function mapsSignature(maps) {
+    return (Array.isArray(maps) ? maps : []).map((m) => String(m || "").trim()).filter(Boolean).sort().join(",");
+  }
+
+  function upsertMapOverrideStash(stashList, entry, opts = {}) {
+    const clean = sanitizeMapOverrideEntry(entry);
+    const base = normalizeMapOverrideStash(stashList);
+    if (!clean) return { ok: false, reason: "empty", list: base };
+    const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    const customLabel = String(opts.customLabel || "").trim().slice(0, 40);
+    const label = String(opts.label || "").trim().slice(0, 60);
+    const charName = String(opts.charName || "").trim().slice(0, 40);
+    const replaceSameMaps = opts.replaceSameMaps !== false;
+    const sig = mapsSignature(clean.maps);
+
+    let matchIdx = -1;
+    if (opts.id) {
+      matchIdx = base.findIndex((it) => it.id === opts.id);
+    } else if (replaceSameMaps && !customLabel) {
+      matchIdx = base.findIndex((it) => !it.customLabel && mapsSignature(it.maps) === sig);
+    } else if (replaceSameMaps && customLabel) {
+      matchIdx = base.findIndex((it) => it.customLabel === customLabel && mapsSignature(it.maps) === sig);
+    }
+
+    const next = base.slice();
+    let updated = false;
+    let savedItem;
+    if (matchIdx >= 0) {
+      const prev = next[matchIdx];
+      savedItem = {
+        ...prev,
+        label: label || prev.label || "",
+        customLabel: customLabel || prev.customLabel || "",
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName: charName || prev.charName || "",
+        savedAt: now,
+      };
+      next.splice(matchIdx, 1);
+      next.unshift(savedItem);
+      updated = true;
+    } else {
+      const rand = Math.random().toString(36).slice(2, 7);
+      savedItem = {
+        id: `ov_${now}_${rand}`,
+        label,
+        customLabel,
+        maps: clean.maps.slice(),
+        entry: clean,
+        charName,
+        savedAt: now,
+      };
+      next.unshift(savedItem);
+    }
+    if (next.length > MAP_OVERRIDE_STASH_MAX) next.length = MAP_OVERRIDE_STASH_MAX;
+    return { ok: true, item: savedItem, updated, list: next };
+  }
+
+  function renameMapOverrideStash(stashList, id, nextCustomLabel) {
+    const base = normalizeMapOverrideStash(stashList);
+    const idx = base.findIndex((it) => it.id === id);
+    if (idx < 0) return { ok: false, list: base };
+    const next = base.slice();
+    next[idx] = {
+      ...next[idx],
+      customLabel: String(nextCustomLabel || "").trim().slice(0, 40),
+    };
+    return { ok: true, item: next[idx], list: next };
+  }
+
+  function removeFromMapOverrideStash(stashList, id) {
+    const base = normalizeMapOverrideStash(stashList);
+    const next = base.filter((it) => it.id !== id);
+    return { ok: next.length !== base.length, list: next };
+  }
+
+  function applyStashedMapOverride(cfg, stashRecordOrEntry, opts = {}) {
+    const incoming = sanitizeMapOverrideEntry(stashRecordOrEntry?.entry || stashRecordOrEntry);
+    if (!incoming) return { ok: false, reason: "invalid" };
+    const origList = Array.isArray(cfg?.mapOverrides) ? clone(cfg.mapOverrides) : [];
+    const incomingSet = new Set(incoming.maps);
+    let replacedSameMap = false;
+
+    const working = [];
+    for (const o of origList) {
+      if (!o || !Array.isArray(o.maps)) continue;
+      const overlap = o.maps.some((m) => incomingSet.has(m));
+      if (overlap) {
+        replacedSameMap = true;
+        const remain = o.maps.filter((m) => !incomingSet.has(m));
+        if (remain.length) working.push({ ...o, maps: remain });
+      } else {
+        working.push(o);
+      }
+    }
+
+    let displacedEntry = null;
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      const swapOutMapId = String(opts.swapOutMapId || "").trim();
+      const swapOutIndex = Number.isInteger(opts.swapOutIndex) ? opts.swapOutIndex : -1;
+      let targetIdx = -1;
+      if (swapOutMapId) {
+        targetIdx = working.findIndex((o) => Array.isArray(o.maps) && o.maps.includes(swapOutMapId));
+      } else if (swapOutIndex >= 0 && swapOutIndex < working.length) {
+        targetIdx = swapOutIndex;
+      }
+      if (targetIdx < 0) {
+        return { ok: false, reason: "limit_reached", count: origList.length };
+      }
+      // Always remove the whole entry to guarantee a slot is freed, and return it so caller auto-stashes it
+      displacedEntry = sanitizeMapOverrideEntry(working[targetIdx]);
+      working.splice(targetIdx, 1);
+    }
+
+    if (working.length >= MAP_OVERRIDES_MAX) {
+      return { ok: false, reason: "limit_reached", count: origList.length };
+    }
+    working.push(incoming);
+    cfg.mapOverrides = working;
+    return {
+      ok: true,
+      displacedEntry,
+      replacedSameMap,
+      entry: incoming,
+      count: working.length,
+    };
+  }
+
+  function stashAndReleaseMapOverride(cfg, mapId, stashList, opts = {}) {
+    const mid = String(mapId || "").trim();
+    const base = normalizeMapOverrideStash(stashList);
+    if (!mid || !Array.isArray(cfg?.mapOverrides)) {
+      return { ok: false, reason: "missing", list: base };
+    }
+    const idx = cfg.mapOverrides.findIndex((o) => Array.isArray(o?.maps) && o.maps.includes(mid));
+    if (idx < 0) return { ok: false, reason: "missing", list: base };
+    const existing = cfg.mapOverrides[idx];
+    const releaseWhole = Boolean(opts.wholeGroup) || existing.maps.length <= 1;
+    const toStash = releaseWhole
+      ? sanitizeMapOverrideEntry(clone(existing))
+      : sanitizeMapOverrideEntry({ ...clone(existing), maps: [mid] });
+    if (!toStash) {
+      removeMapOverrideForMap(cfg, mid);
+      return { ok: false, reason: "empty", list: base };
+    }
+    const up = upsertMapOverrideStash(base, toStash, opts);
+    if (!up.ok) return { ok: false, reason: up.reason, list: base };
+    const releasedMaps = releaseWhole ? existing.maps.slice() : [mid];
+    if (releaseWhole) {
+      cfg.mapOverrides.splice(idx, 1);
+    } else {
+      removeMapOverrideForMap(cfg, mid);
+    }
+    return { ok: true, item: up.item, updated: up.updated, list: up.list, releasedMaps };
+  }
+
+  function stashAllMapOverrides(cfg, stashList, opts = {}) {
+    let list = normalizeMapOverrideStash(stashList);
+    const entries = Array.isArray(cfg?.mapOverrides) ? cfg.mapOverrides : [];
+    let count = 0;
+    const baseNow = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    entries.forEach((entry, i) => {
+      const clean = sanitizeMapOverrideEntry(entry);
+      if (!clean) return;
+      const label = typeof opts.labelFor === "function" ? opts.labelFor(clean) : "";
+      const res = upsertMapOverrideStash(list, clean, {
+        charName: opts.charName || "",
+        label,
+        now: baseNow + i,
+        replaceSameMaps: true,
+      });
+      if (res.ok) {
+        list = res.list;
+        count += 1;
+      }
+    });
+    return { ok: count > 0, count, list };
+  }
+
   function ensureMapRotation(cfg) {
     if (!isPlainObject(cfg.mapRotation)) {
       cfg.mapRotation = {
@@ -11947,6 +12516,20 @@
     listConfiguredMapOverrides,
     clearMapOverrideSection,
     clearAllMapOverrideSections,
+    MAP_OVERRIDE_STASH_KEY,
+    MAP_OVERRIDE_STASH_MAX,
+    MAP_OVERRIDES_MAX,
+    sanitizeMapOverrideEntry,
+    summarizeMapOverrideEntry,
+    extractMapOverrideForStash,
+    extractMapOverrideEntryAt,
+    normalizeMapOverrideStash,
+    upsertMapOverrideStash,
+    renameMapOverrideStash,
+    removeFromMapOverrideStash,
+    applyStashedMapOverride,
+    stashAndReleaseMapOverride,
+    stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
     cleanCondObject,
@@ -11968,6 +12551,23 @@
 (function (root) {
   const TIER_PREFIXES = ["初學", "一轉", "二轉", "三轉"];
   const VIEW_MODE_STORAGE_KEY = "pq_sk_view_mode_v2";
+  const SHOW_NOVICE_STORAGE_KEY = "pq_sk_show_novice_v1";
+
+  function isNoviceJobId(jobId) {
+    return jobId === "novice" || jobId === "novice_high";
+  }
+
+  function hasCollapsibleNoviceTier(graph) {
+    return Boolean(graph && Array.isArray(graph.tiers) && graph.tiers.length >= 3 && isNoviceJobId(graph.tiers[0]?.jobId));
+  }
+
+  function getVisibleTiers(graph, showNovice = false) {
+    if (!graph || !Array.isArray(graph.tiers)) return [];
+    if (!showNovice && hasCollapsibleNoviceTier(graph)) {
+      return graph.tiers.filter((t) => !isNoviceJobId(t.jobId));
+    }
+    return graph.tiers;
+  }
 
   function parseSkillLevelText(text) {
     const m = String(text || "").match(/Lv\s*(\d+)\s*\/\s*(\d+)/i);
@@ -11985,17 +12585,7 @@
     return prefix ? `${prefix}・${name}` : name;
   }
 
-  // mgb1：同一份資料、同一個職業的技能樹只算一次（切回技能頁時原本每次都把所有職業重算一遍）
-  const __mgbGraphMemo = new WeakMap();
   function buildJobSkillGraph(skillTrees, skillLabels, jobId) {
-    if (!skillTrees || typeof skillTrees !== "object" || !jobId) return __buildJobSkillGraph(skillTrees, skillLabels, jobId);
-    let byLabels = __mgbGraphMemo.get(skillTrees);
-    if (!byLabels) { byLabels = new Map(); __mgbGraphMemo.set(skillTrees, byLabels); }
-    const key = (skillLabels && typeof skillLabels === "object" ? "L" : "-") + String(jobId);
-    if (!byLabels.has(key)) byLabels.set(key, __buildJobSkillGraph(skillTrees, skillLabels, jobId));
-    return byLabels.get(key);
-  }
-  function __buildJobSkillGraph(skillTrees, skillLabels, jobId) {
     if (!skillTrees || typeof skillTrees !== "object" || !jobId || !skillTrees[jobId]) {
       return null;
     }
@@ -12653,6 +13243,8 @@
     computeSkillMinTarget,
     listNextJobBranches,
     computeJobChangeAdvice,
+    hasCollapsibleNoviceTier,
+    getVisibleTiers,
   };
 
   root.PQSkillTreeEnhancer = exported;
@@ -12683,7 +13275,8 @@
   let simPreviewList = [];
   let observedLevelsByChar = new Map();
   let pinnedSkillIds = new Set();
-  let viewMode = "columns"; // "columns" (clean 3-col like ro.ntome.com) | "native"
+  let viewMode = "columns"; // "columns" (clean multi-col like ro.ntome.com) | "native"
+  let showNoviceCol = false; // Default hidden once 2nd job (3+ tiers); user can toggle via checkbox
   let enhancing = false;
   let allocating = false;
   let committing = false;
@@ -12699,7 +13292,17 @@
   try {
     const savedMode = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
     if (savedMode === "native") viewMode = "native";
+    const savedNovice = window.localStorage.getItem(SHOW_NOVICE_STORAGE_KEY);
+    if (savedNovice === "1") showNoviceCol = true;
   } catch {}
+
+  function setShowNoviceCol(next) {
+    showNoviceCol = Boolean(next);
+    try {
+      window.localStorage.setItem(SHOW_NOVICE_STORAGE_KEY, showNoviceCol ? "1" : "0");
+    } catch {}
+    hideTooltip();
+  }
 
   function setViewMode(next) {
     viewMode = next === "native" ? "native" : "columns";
@@ -12713,7 +13316,6 @@
       window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
     } catch {}
     hideTooltip();
-    syncPreHide();
   }
 
   function isPreviewSimActive() {
@@ -12741,7 +13343,6 @@
             : {};
         }
       } catch {}
-      syncPreHide();
       return Boolean(skillTreesCache);
     })().finally(() => {
       catalogLoading = null;
@@ -13462,11 +14063,24 @@
       if (!res.ok) {
         throw new Error(body?.error?.message || `套用技能失敗（HTTP ${res.status}）`);
       }
-      if (body?.snapshot?.character) {
-        liveSnapshot = body.snapshot;
+      const view = body?.view && typeof body.view === "object" ? body.view : null;
+      const snap = (view?.snapshot && typeof view.snapshot === "object")
+        ? view.snapshot
+        : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+      if (snap?.character) {
+        liveSnapshot = snap;
         liveCharId = String(charId);
-        const ch = body.snapshot.character;
+        const ch = snap.character;
         lastSnapSig = JSON.stringify([liveCharId, ch.job, ch.jobLv, ch.skillPoints, ch.skills || {}]);
+      }
+      if (view?.snapshot || snap) {
+        try {
+          window.postMessage({
+            source: "ro-vault-cmd-view",
+            characterId: String(charId),
+            view: view?.snapshot ? view : { snapshot: snap },
+          }, window.location.origin);
+        } catch {}
       }
       localPreviewList = [];
       commitError = "";
@@ -13659,7 +14273,7 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
-  function ensureToolbar(panel, eff, nextBranches = []) {
+  function ensureToolbar(panel, eff, nextBranches = [], displayGraph = null) {
     const { remainingPoints, spentPoints, isPreviewSim, jobChangeAdvice } = eff;
     let bar = panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!bar) {
@@ -13675,6 +14289,18 @@
         void enhanceVisiblePanel();
       });
 
+      const noviceToggle = document.createElement("label");
+      noviceToggle.className = "pq-sk-novice-toggle";
+      noviceToggle.title = "二轉後預設隱藏初學者欄以騰出空間，勾選可重新顯示初學者技能";
+      const noviceCb = document.createElement("input");
+      noviceCb.type = "checkbox";
+      noviceCb.className = "pq-sk-novice-cb";
+      noviceCb.addEventListener("change", () => {
+        setShowNoviceCol(noviceCb.checked);
+        void enhanceVisiblePanel();
+      });
+      noviceToggle.append(noviceCb, document.createTextNode("顯示初學"));
+
       const previewGroup = document.createElement("div");
       previewGroup.className = "pq-sk-preview-group";
 
@@ -13684,17 +14310,25 @@
       const hint = document.createElement("span");
       hint.className = "pq-sk-hint";
 
-      bar.append(modeBtn, previewGroup, ptsBadge, hint);
+      bar.append(modeBtn, noviceToggle, previewGroup, ptsBadge, hint);
       panel.section.append(bar);
     }
 
     const modeBtn = bar.querySelector(".pq-sk-mode-btn");
-    const nextLabel = viewMode === "columns" ? "三欄模式" : "原版分頁";
+    const nextLabel = viewMode === "columns" ? "並排模式" : "原版分頁";
     if (modeBtn.textContent !== nextLabel) modeBtn.textContent = nextLabel;
     modeBtn.setAttribute("aria-pressed", String(viewMode === "columns"));
     modeBtn.title = viewMode === "columns"
       ? "切換回遊戲原版分頁清單"
-      : "切換為初學／一轉／二轉三欄配點";
+      : "切換為多欄並排技能配點";
+
+    const noviceToggle = bar.querySelector(".pq-sk-novice-toggle");
+    const noviceCb = bar.querySelector(".pq-sk-novice-cb");
+    const canToggleNovice = viewMode === "columns" && hasCollapsibleNoviceTier(displayGraph);
+    noviceToggle.hidden = !canToggleNovice;
+    if (noviceCb && noviceCb.checked !== showNoviceCol) {
+      noviceCb.checked = showNoviceCol;
+    }
 
     const previewGroup = bar.querySelector(".pq-sk-preview-group");
     const showPreviewControls = viewMode === "columns" && Array.isArray(nextBranches) && nextBranches.length > 0;
@@ -13764,11 +14398,12 @@
     if (ptsBadge.textContent !== ptsText) ptsBadge.textContent = ptsText;
 
     const hint = bar.querySelector(".pq-sk-hint");
-    hint.textContent = isPreviewSim
+    const nextHint = isPreviewSim
       ? "模擬模式不會消耗點數 · 點選想學的二轉與一轉技能試算轉職等級"
       : viewMode === "columns"
         ? "滑鼠移上亮前置／後續與說明 · 點擊卡片固定說明"
         : "點擊「點滿」可快速預覽點滿";
+    if (hint.textContent !== nextHint) hint.textContent = nextHint;
   }
 
   function renderColumnsBoard(panel, graph, eff) {
@@ -13781,9 +14416,12 @@
     }
     wrap.hidden = false;
 
+    const visibleTiers = getVisibleTiers(graph, showNoviceCol);
     const boardSig = JSON.stringify([
       graph.jobId,
       Boolean(eff.isPreviewSim),
+      showNoviceCol,
+      visibleTiers.map((t) => t.jobId),
       eff.remainingPoints,
       eff.spentPoints,
       eff.jobLv,
@@ -13796,7 +14434,7 @@
       commitError,
       skillIconEpoch,
       [...pinnedSkillIds].sort(),
-      graph.tiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
+      visibleTiers.map((t) => t.entries.map((e) => [e.id, eff.levels[e.id] || 0, eff.addedBySkill[e.id] || 0])),
     ]);
     if (wrap.dataset.pqSkSig === boardSig && wrap.firstElementChild) {
       return;
@@ -13804,10 +14442,10 @@
     wrap.dataset.pqSkSig = boardSig;
 
     const board = document.createElement("div");
-    board.className = `pq-sk-board pq-sk-cols-${Math.min(Math.max(graph.tiers.length, 1), 4)}`;
+    board.className = `pq-sk-board pq-sk-cols-${Math.min(Math.max(visibleTiers.length, 1), 4)}`;
 
     const totalTiers = graph.tiers.length;
-    for (const tier of graph.tiers) {
+    for (const tier of visibleTiers) {
       const col = document.createElement("div");
       col.className = "pq-sk-col";
       col.dataset.pqSkTier = String(tier.tierIndex);
@@ -14201,6 +14839,8 @@
     }
   }
 
+  let observer = null;
+
   async function enhanceVisiblePanel() {
     if (enhancing) return;
     const panel = findSkillPanel();
@@ -14266,7 +14906,7 @@
         freshPanel.tablist.classList.toggle("pq-sk-hidden-tablist", isColMode);
       }
 
-      ensureToolbar(freshPanel, eff, nextBranches);
+      ensureToolbar(freshPanel, eff, nextBranches, displayGraph);
 
       if (isColMode) {
         renderColumnsBoard(freshPanel, displayGraph, eff);
@@ -14276,6 +14916,7 @@
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -14283,38 +14924,10 @@
   function scheduleEnhance() {
     if (enhancing || allocating) return;
     if (scheduleTimer) return;
-    // mgb1：資料已讀好時在同一輪立即處理（畫面重畫之前），不再等 30 毫秒；資料還沒讀好才用計時
-    if (skillTreesCache && skillLabelsCache && skillDetailsCache) {
-      scheduleTimer = -1;
-      queueMicrotask(() => {
-        scheduleTimer = 0;
-        void enhanceVisiblePanel().finally(markSkillPanelReady);
-      });
-      return;
-    }
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceVisiblePanel().finally(markSkillPanelReady);
+      void enhanceVisiblePanel();
     }, 30);
-  }
-
-  // mgb1：三欄模式時先藏住原本的技能列表（CSS），處理完（或確定不處理）再顯示，避免切回技能頁時原本畫面閃一下
-  function markSkillPanelReady() {
-    const p = findSkillPanel();
-    if (p && !p.section.classList.contains("pq-sk-panel")) p.section.classList.add("pq-sk-mgb-skip");
-  }
-  function syncPreHide() {
-    try {
-      const on = viewMode === "columns" && Boolean(skillTreesCache);
-      document.documentElement.toggleAttribute("data-pq-sk-cols", on);
-    } catch {}
-  }
-  if (!document.getElementById("pq-sk-mgb-prehide")) {
-    const st = document.createElement("style");
-    st.id = "pq-sk-mgb-prehide";
-    st.textContent = 'html[data-pq-sk-cols] div:has(> div[role="tablist"][aria-label="技能分頁"]) > section[role="tabpanel"]:not(.pq-sk-panel):not(.pq-sk-mgb-skip) > :is(h4, ul){visibility:hidden}' +
-      'html[data-pq-sk-cols] div:has(> section[role="tabpanel"]:not(.pq-sk-panel):not(.pq-sk-mgb-skip)) > div[role="tablist"][aria-label="技能分頁"]{visibility:hidden}';
-    (document.head || document.documentElement).appendChild(st);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -14329,12 +14942,14 @@
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
     if (!panel) return;
-    const mountedBoard = panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]');
-    if (!mountedBoard) {
+    const mounted = viewMode === "columns"
+      ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
+      : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
+    if (!mounted) {
       scheduleEnhance();
       return;
     }
@@ -14342,6 +14957,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-sk], #pq-sk-tooltip, #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-sk"))) continue;
+      }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
         scheduleEnhance();
@@ -14359,8 +14978,6 @@
   if (findSkillPanel()) {
     scheduleEnhance();
   }
-  // mgb1：開網頁後先在背景讀好技能資料，第一次點技能頁就不用等
-  setTimeout(() => { void ensureCatalogs().then(() => { if (findSkillPanel()) scheduleEnhance(); }); }, 1500);
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
 
@@ -14644,10 +15261,11 @@
     });
     if (!res.ok) throw new Error(`無法讀取角色設定（HTTP ${res.status}）`);
     const data = await res.json();
-    if (!data?.snapshot?.config) throw new Error("伺服器未回傳完整角色設定");
-    liveSnapshot = data.snapshot;
+    const snap = data?.view?.snapshot || data?.snapshot || null;
+    if (!snap?.config) throw new Error("伺服器未回傳完整角色設定");
+    liveSnapshot = snap;
     liveCharId = String(charId);
-    return data.snapshot;
+    return snap;
   }
 
   async function ensureFallbackSnapshot() {
@@ -14754,8 +15372,24 @@
         let body = {};
         try { body = text ? JSON.parse(text) : {}; } catch {}
         if (res.ok) {
-          if (body?.snapshot?.config) liveSnapshot = body.snapshot;
-          return { ok: true, snapshot: body?.snapshot || null };
+          const view = body?.view && typeof body.view === "object" ? body.view : null;
+          const snapshot = (view?.snapshot && typeof view.snapshot === "object")
+            ? view.snapshot
+            : (body?.snapshot && typeof body.snapshot === "object" ? body.snapshot : null);
+          if (snapshot?.config) {
+            liveSnapshot = snapshot;
+            liveCharId = String(charId);
+          }
+          if (view?.snapshot || snapshot) {
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: String(charId),
+                view: view?.snapshot ? view : { snapshot },
+              }, window.location.origin);
+            } catch {}
+          }
+          return { ok: true, snapshot, view };
         }
         const code = body?.error?.code || `HTTP_${res.status}`;
         const message = body?.error?.message || `HTTP ${res.status}`;
@@ -14878,10 +15512,15 @@
         return;
       }
 
+      let lastSnap = null;
       for (let i = 0; i < plan.commands.length; i += 1) {
         const r = await sendCharacterCommand(charId, plan.commands[i]);
         if (!r.ok) throw new Error(r.error || "儲存失敗");
+        if (r.snapshot?.config) lastSnap = r.snapshot;
         if (i < plan.commands.length - 1) await new Promise((res) => setTimeout(res, 70));
+      }
+      if (!lastSnap?.config) {
+        try { await fetchFreshSnapshot(charId); } catch {}
       }
 
       formDraft = null;
@@ -15197,6 +15836,8 @@
     card.append(body);
   }
 
+  let observer = null;
+
   async function enhancePetPage(force = false) {
     if (enhancing) return;
     const gridInfo = findPetGrid();
@@ -15219,6 +15860,7 @@
       }
       renderSupplyCard(freshGrid, targets);
     } finally {
+      if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
@@ -15232,7 +15874,7 @@
     }, 40);
   }
 
-  const observer = new MutationObserver((mutations) => {
+  observer = new MutationObserver((mutations) => {
     if (enhancing || saving) return;
     const gridInfo = findPetGrid();
     if (!gridInfo) return;
@@ -15245,6 +15887,10 @@
       const t = m.target;
       if (!t || t.nodeType !== 1) continue;
       if (t.closest?.('[data-pq-pet], [data-pq-sk], #pq-ctx-menu, #pq-ctx-toast')) continue;
+      if (m.type === "childList") {
+        const nodes = [...m.addedNodes, ...m.removedNodes];
+        if (nodes.length > 0 && nodes.every((n) => n.nodeType === 1 && n.hasAttribute?.("data-pq-pet"))) continue;
+      }
       if (gridInfo.grid.contains(t)) {
         scheduleEnhance();
         return;
@@ -15261,8 +15907,6 @@
   if (findPetGrid()) {
     scheduleEnhance();
   }
-  // mgb1：寵物資料也先在背景讀好
-  setTimeout(() => { void ensureCatalog(); }, 2500);
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
     })(sandboxRoot, undefined, chromeShim);
@@ -15274,18 +15918,5111 @@
     bootEnhancers();
   }
 })();
+
   }
   if (store.get('skillPlus', true)) { try { runSkillPet(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  // v0.11.2 內建「PQ 地點與戰況增強器」（原作者 Mark Jheng，作者同意內建；和電腦版、Android 共用 pq_location.js）
+  function runLocation() {
+// [原始腳本標頭]
+// 原始 @name         PQ 地點與戰況增強器
+// 原始 @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
+// 原始 @version      1.41.0-mgb2
+// 原始 @description  重製 playpq.com 主控台「地點與戰況／地點與目標」面板：零閃爍更新、傳送之陣一鍵前往、隊友輪替防擠壓、點擊目前地圖看詳情、彈出式選圖視窗（支援地圖／怪物／掉落物反查、小地圖預覽、怪物與道具詳情交叉跳轉）。
+// 原始 @author       Mark Jheng
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-start
+// 原始 @grant        none
+// 原始 @noframes
+// 原始 @downloadURL  https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-console-location-enhancer.user.js
+// 原始 @updateURL    https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-console-location-enhancer.user.js
+// [原始腳本標頭結束]
+// P文字冒險Q極簡瀏覽器內建版本（電腦版 v0.28.0／Android v0.17.2／iOS 腳本 v0.11.2 共用）：原作者 Mark Jheng 的 v1.41.0（作者同意內建）。
+// mgb1：送出指令時的設定版本號（x-ro-config-level）跟著遊戲程式讀，不寫死 11；遊戲更新版本號後「前往」不會被擋。
+// mgb2：遊戲是淺色主題時，文字顏色加深（原本的淡綠、淡紅、淡藍字在淺色底上看不清楚）。
+
+(function () {
+  "use strict";
+
+  if (window.__pqTmConsoleLocationLoaded) return;
+  window.__pqTmConsoleLocationLoaded = true;
+
+  if (!/^https:\/\/playpq\.com$/i.test(window.location.origin)) return;
+  if (window.location.hostname !== 'playpq.com') return;   // mgb1：只在遊戲網站執行（極簡瀏覽器的檢查規則）
+
+  // ── 1. Passive SSE snapshot tap (document-start, zero interference) ────────
+  let latestSnapshotMsg = null;
+  let lastSseSnapAt = 0;
+  const SSE_SNAP_THROTTLE_MS = 1000;
+
+  if (typeof window.EventSource === "function" && !window.__pqTmEventSourceHooked) {
+    window.__pqTmEventSourceHooked = true;
+    const NativeEventSource = window.EventSource;
+    const nativeAddEventListener = NativeEventSource.prototype.addEventListener;
+
+    window.EventSource = new Proxy(NativeEventSource, {
+      construct(target, args, newTarget) {
+        const stream = Reflect.construct(target, args, newTarget);
+        try {
+          const url = new URL(String(args[0]), window.location.href);
+          const match = url.pathname.match(/^\/api\/characters\/([^/]+)\/stream$/);
+          if (url.origin === window.location.origin && match) {
+            nativeAddEventListener.call(stream, "snapshot", (event) => {
+              if (window.__roVaultLogStreamActive) return;
+              try {
+                if (document.hidden) return;
+                const now = Date.now();
+                if (now - lastSseSnapAt < SSE_SNAP_THROTTLE_MS) return;
+                lastSseSnapAt = now;
+                if (typeof event.data === "string" && event.data.length <= 2000000) {
+                  const parsed = JSON.parse(event.data);
+                  const snap = parsed && typeof parsed === "object" ? (parsed.snapshot || parsed) : null;
+                  if (snap && typeof snap === "object") {
+                    latestSnapshotMsg = {
+                      source: "ro-vault-log-stream",
+                      type: "snapshot",
+                      characterId: match[1],
+                      snapshot: snap,
+                    };
+                    window.postMessage(latestSnapshotMsg, window.location.origin);
+                  }
+                }
+              } catch {}
+            });
+          }
+        } catch {}
+        return stream;
+      },
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    if (window.__roVaultLogStreamActive) return;
+    if (event.data?.source === "ro-vault-ctx-req" && event.data?.type === "sync" && latestSnapshotMsg) {
+      window.postMessage(latestSnapshotMsg, window.location.origin);
+    }
+  });
+
+  // ── 2. Boot UI enhancer once DOM is ready ──────────────────────────────────
+  function bootEnhancer() {
+    let forceRun = false;
+    try {
+      forceRun = window.localStorage?.getItem("pq_tm_force") === "1";
+    } catch {}
+    if (window.__roVaultLogStreamActive && !forceRun) {
+      console.info("[PQ 地點與戰況增強器] 偵測到 PQ小助手擴充功能已啟用，略過重複載入。");
+      return;
+    }
+
+    if (!document.getElementById("pq-tm-console-location-style")) {
+      const style = document.createElement("style");
+      style.id = "pq-tm-console-location-style";
+      style.textContent = "/* PQ小助手：主控台「地點與戰況 / 地點與目標」完整窄欄重製（零閃爍差分更新＋傳送之陣一鍵前往＋輪替 MVP 精簡卡） */\n\n.pq-loc-native-hidden,\n.pq-loc-shell [hidden] {\n  display: none !important;\n}\n\n.pq-loc-shell,\n.pq-loc-shell * {\n  box-sizing: border-box;\n}\n\n.pq-loc-shell {\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n  color: var(--text, inherit);\n  font-size: 11px;\n  line-height: 1.35;\n}\n\n/* 通用卡片骨架 */\n.pq-loc-card {\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 5px;\n  padding: 6px 7px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));\n  border-radius: 6px;\n  background: var(--face, rgba(15, 23, 42, 0.24));\n}\n\n.pq-loc-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 3px 6px;\n  min-width: 0;\n}\n\n.pq-loc-head-left {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 0 1 auto;\n}\n\n.pq-loc-head-title {\n  font-weight: 700;\n  font-size: 11px;\n  white-space: nowrap;\n  color: var(--text, inherit);\n}\n\n.pq-loc-head-right {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-shrink: 0;\n}\n\n/* 徽章 */\n.pq-loc-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  max-width: 100%;\n  padding: 0 5px;\n  height: 16px;\n  border-radius: 999px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.32));\n  background: var(--face-2, rgba(30, 41, 59, 0.5));\n  color: var(--text-dim, #94a3b8);\n  font-size: 10px;\n  line-height: 1;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-loc-badge.is-ok {\n  border-color: rgba(52, 211, 153, 0.45);\n  background: rgba(16, 185, 129, 0.14);\n  color: #34d399;\n}\n\n.pq-loc-badge.is-warn {\n  border-color: rgba(251, 191, 36, 0.45);\n  background: rgba(245, 158, 11, 0.14);\n  color: #fbbf24;\n}\n\n.pq-loc-badge.is-danger {\n  border-color: rgba(248, 113, 113, 0.52);\n  background: rgba(239, 68, 68, 0.16);\n  color: #f87171;\n}\n\n.pq-loc-badge.is-accent {\n  border-color: rgba(96, 165, 250, 0.48);\n  background: rgba(59, 130, 246, 0.15);\n  color: #93c5fd;\n}\n\n.pq-loc-info-ico {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 15px;\n  height: 15px;\n  border-radius: 50%;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  color: var(--text-dim, #94a3b8);\n  font-size: 10px;\n  cursor: help;\n  flex-shrink: 0;\n}\n\n/* 1. 地點總覽與快捷列 */\n.pq-loc-hero-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-loc-cur-map {\n  appearance: none;\n  border: 0;\n  border-bottom: 1px dotted rgba(147, 197, 253, 0.42);\n  background: transparent;\n  padding: 0 0 1px;\n  text-align: left;\n  font-family: inherit;\n  font-size: 13px;\n  font-weight: 700;\n  color: var(--text, inherit);\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  cursor: pointer;\n}\n\n.pq-loc-cur-map:hover {\n  color: #93c5fd;\n  border-bottom-color: #93c5fd;\n  border-bottom-style: solid;\n}\n\n.pq-loc-save-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  min-width: 0;\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-loc-save-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-loc-quick-acts {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));\n  gap: 4px;\n  padding-top: 2px;\n}\n\n.pq-loc-act-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 3px;\n  min-width: 0;\n  padding: 3px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(30, 41, 59, 0.55));\n  color: var(--text, inherit);\n  font-size: 10.5px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.pq-loc-act-btn:hover:not(:disabled) {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.16));\n}\n\n.pq-loc-act-btn.is-active {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.22));\n  color: #93c5fd;\n}\n\n.pq-loc-act-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n/* 2. 傳送之陣記錄格 */\n.pq-loc-memo-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 3px;\n}\n\n.pq-loc-memo-row {\n  display: grid;\n  grid-template-columns: 16px minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 4px;\n  border-radius: 4px;\n  background: var(--face-2, rgba(15, 23, 42, 0.28));\n  border: 1px solid transparent;\n  min-width: 0;\n}\n\n.pq-loc-memo-row.is-here {\n  border-color: rgba(96, 165, 250, 0.45);\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-loc-slot-num {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 16px;\n  border-radius: 4px;\n  background: var(--face, rgba(148, 163, 184, 0.15));\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));\n  color: var(--text-dim, #94a3b8);\n  font-size: 10px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-loc-memo-row.is-here .pq-loc-slot-num {\n  border-color: rgba(96, 165, 250, 0.55);\n  color: #93c5fd;\n}\n\n.pq-loc-memo-go {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  width: 100%;\n  padding: 1px 4px;\n  border: 1px solid transparent;\n  border-radius: 4px;\n  background: transparent;\n  color: var(--text, inherit);\n  font-size: 11px;\n  font-weight: 600;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-loc-memo-go:hover:not(:disabled) {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.16));\n}\n\n.pq-loc-memo-go:disabled {\n  cursor: default;\n  opacity: 0.92;\n}\n\n.pq-loc-memo-go-icon {\n  font-size: 9px;\n  color: #60a5fa;\n  flex-shrink: 0;\n}\n\n.pq-loc-memo-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-loc-memo-empty {\n  color: var(--text-dim, #94a3b8);\n  font-size: 10.5px;\n  padding: 0 3px;\n  opacity: 0.72;\n}\n\n.pq-loc-memo-acts {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-loc-mini-btn {\n  padding: 1px 5px;\n  min-height: 18px;\n  line-height: 1.2;\n  font-size: 10px;\n  border-radius: 3px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face, rgba(30, 41, 59, 0.5));\n  color: var(--text, inherit);\n  cursor: pointer;\n  white-space: nowrap;\n}\n\n.pq-loc-mini-btn:hover:not(:disabled) {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.16));\n}\n\n.pq-loc-mini-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-loc-mini-btn.is-danger:hover:not(:disabled) {\n  border-color: rgba(248, 113, 113, 0.65);\n  color: #f87171;\n}\n\n.pq-loc-mini-btn.is-active {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.22));\n  color: #93c5fd;\n  font-weight: 700;\n}\n\n/* 3. 地圖輪替 + MVP 狀態 */\n.pq-loc-rot-banner {\n  padding: 3px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(96, 165, 250, 0.38);\n  background: rgba(59, 130, 246, 0.14);\n  color: #93c5fd;\n  font-size: 10.5px;\n  font-weight: 600;\n  line-height: 1.35;\n  white-space: normal;\n  word-break: break-word;\n}\n\n.pq-loc-rot-banner.is-warn {\n  border-color: rgba(251, 191, 36, 0.42);\n  background: rgba(245, 158, 11, 0.14);\n  color: #fbbf24;\n}\n\n.pq-loc-rot-status {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  min-width: 0;\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-loc-rot-next {\n  flex-shrink: 0;\n  max-width: 68%;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  padding: 1px 5px;\n  border: 1px solid transparent;\n  border-radius: 3px;\n  background: transparent;\n  color: #93c5fd;\n  font-size: 10.5px;\n  cursor: pointer;\n}\n\n.pq-loc-rot-next:hover:not(:disabled) {\n  border-color: rgba(96, 165, 250, 0.45);\n  background: rgba(59, 130, 246, 0.14);\n}\n\n.pq-loc-rot-next:disabled {\n  cursor: default;\n  opacity: 0.7;\n}\n\n.pq-loc-mvp-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  padding-top: 4px;\n  border-top: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.2));\n}\n\n.pq-loc-mvp-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--text, inherit);\n  font-size: 10.5px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-loc-mvp-summary {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  flex-wrap: wrap;\n}\n\n.pq-loc-mvp-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n  max-height: 210px;\n  overflow-y: auto;\n  padding-right: 1px;\n}\n\n.pq-loc-mvp-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 5px;\n  border-radius: 4px;\n  border-left: 2px solid transparent;\n  background: var(--face-2, rgba(15, 23, 42, 0.28));\n  min-width: 0;\n}\n\n.pq-loc-mvp-row.is-current {\n  border-left-color: #60a5fa;\n  background: rgba(59, 130, 246, 0.14);\n}\n\n.pq-loc-mvp-row.is-alive:not(.is-current) {\n  border-left-color: rgba(52, 211, 153, 0.65);\n}\n\n.pq-loc-mvp-map-btn {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--text, inherit);\n  font-size: 10.5px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-loc-mvp-map-btn:hover:not(:disabled) {\n  color: #93c5fd;\n  text-decoration: underline;\n}\n\n.pq-loc-mvp-map-btn:disabled {\n  cursor: default;\n}\n\n.pq-loc-mvp-map-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-loc-mvp-cur-dot {\n  width: 5px;\n  height: 5px;\n  border-radius: 50%;\n  background: #60a5fa;\n  flex-shrink: 0;\n}\n\n.pq-loc-mvp-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 2px;\n  max-width: 112px;\n  padding: 0 5px;\n  height: 16px;\n  border-radius: 999px;\n  font-size: 10px;\n  line-height: 1;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-loc-mvp-pill.is-alive {\n  background: rgba(16, 185, 129, 0.16);\n  border: 1px solid rgba(52, 211, 153, 0.45);\n  color: #34d399;\n  font-weight: 600;\n}\n\n.pq-loc-mvp-pill.is-respawn {\n  background: rgba(245, 158, 11, 0.12);\n  border: 1px solid rgba(251, 191, 36, 0.35);\n  color: #fbbf24;\n}\n\n.pq-loc-mvp-pill.is-unknown {\n  background: rgba(148, 163, 184, 0.12);\n  border: 1px solid rgba(148, 163, 184, 0.25);\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-loc-mvp-pill.is-none {\n  color: var(--text-dim, #64748b);\n  opacity: 0.6;\n  padding: 0 3px;\n}\n\n/* 4. 戰況與目標卡 */\n.pq-loc-target-block {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 3px;\n}\n\n.pq-loc-target-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-loc-target-name {\n  font-weight: 600;\n  font-size: 11px;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-loc-target-hp-text {\n  font-size: 10px;\n  color: var(--text-dim, #94a3b8);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n  flex-shrink: 0;\n}\n\n.pq-loc-bar-track {\n  position: relative;\n  width: 100%;\n  height: 7px;\n  border-radius: 999px;\n  overflow: hidden;\n  background: rgba(15, 23, 42, 0.55);\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));\n}\n\n.pq-loc-bar-fill {\n  height: 100%;\n  width: 0%;\n  background: linear-gradient(90deg, #d97706, #ea580c);\n  transition: width 160ms linear;\n}\n\n.pq-loc-bar-fill.is-mvp {\n  background: linear-gradient(90deg, #dc2626, #ef4444);\n}\n\n.pq-loc-boss-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 4px;\n}\n\n.pq-loc-alert {\n  padding: 3px 6px;\n  border-radius: 4px;\n  border: 1px solid rgba(248, 113, 113, 0.45);\n  background: rgba(239, 68, 68, 0.14);\n  color: #fca5a5;\n  font-size: 10.5px;\n  font-weight: 600;\n}\n\n.pq-loc-notice {\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n  padding: 2px 5px;\n  border-radius: 4px;\n  background: var(--face-2, rgba(15, 23, 42, 0.25));\n}\n\n.pq-loc-notice.is-event {\n  color: #fbbf24;\n  border: 1px solid rgba(251, 191, 36, 0.3);\n}\n\n/* 5. 目前增益卡 */\n.pq-loc-buff-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 2px;\n  max-height: 150px;\n  overflow-y: auto;\n}\n\n.pq-loc-buff-row {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px;\n  padding: 2px 5px;\n  border-radius: 4px;\n  background: var(--face-2, rgba(15, 23, 42, 0.26));\n  min-width: 0;\n}\n\n.pq-loc-buff-name {\n  font-size: 10.5px;\n  color: #86efac;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-loc-buff-time {\n  font-size: 10px;\n  color: var(--text-dim, #94a3b8);\n  white-space: nowrap;\n  font-variant-numeric: tabular-nums;\n  flex-shrink: 0;\n}\n\n.pq-loc-feedback {\n  font-size: 10.5px;\n  padding: 3px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: var(--face-2, rgba(15, 23, 42, 0.4));\n}\n\n.pq-loc-feedback[data-tone=\"ok\"] {\n  border-color: rgba(52, 211, 153, 0.45);\n  color: #34d399;\n}\n\n.pq-loc-feedback[data-tone=\"error\"] {\n  border-color: rgba(248, 113, 113, 0.5);\n  color: #f87171;\n}\n\n/* =========================================================================\n * 彈出式地圖選擇視窗（🗺 選擇前往地圖）\n * ========================================================================= */\n.pq-map-modal-backdrop,\n.pq-map-modal-backdrop * {\n  box-sizing: border-box;\n}\n\n.pq-map-modal-backdrop {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 14px;\n  background: rgba(5, 10, 20, 0.68);\n  backdrop-filter: blur(2px);\n}\n\n.pq-map-modal {\n  width: min(820px, 100%);\n  max-height: min(640px, 90vh);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  border-radius: 8px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.42));\n  background: var(--face-2, #171d29);\n  color: var(--text, #e2e8f0);\n  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);\n  font-size: 12px;\n  line-height: 1.4;\n}\n\n.pq-map-modal.is-info-mode {\n  width: min(500px, 100%);\n}\n\n.pq-map-detail-pane.is-full {\n  flex: 1 1 auto;\n}\n\n.pq-map-modal-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 9px 12px;\n  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: var(--face, #1e2533);\n}\n\n.pq-map-modal-head-l {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.pq-map-modal-title {\n  font-size: 13.5px;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-map-modal-close {\n  padding: 2px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: transparent;\n  color: var(--text, inherit);\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-map-modal-close:hover {\n  border-color: rgba(248, 113, 113, 0.6);\n  color: #f87171;\n}\n\n.pq-map-modal-controls {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.25));\n  background: var(--face-2, #171d29);\n}\n\n.pq-map-search-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-map-search-in {\n  flex: 1 1 auto;\n  min-width: 0;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.4));\n  background: var(--face, #1e2533);\n  color: var(--text, inherit);\n  font-size: 12.5px;\n  outline: none;\n}\n\n.pq-map-search-in:focus {\n  border-color: var(--select, #60a5fa);\n  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);\n}\n\n.pq-map-tabs {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-map-tab {\n  padding: 3px 9px;\n  border-radius: 999px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.32));\n  background: var(--face, rgba(30, 41, 59, 0.45));\n  color: var(--text-dim, #94a3b8);\n  font-size: 11px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.pq-map-tab:hover {\n  border-color: var(--select, #60a5fa);\n  color: var(--text, inherit);\n}\n\n.pq-map-tab.is-active {\n  border-color: var(--select, #60a5fa);\n  background: var(--tab-on, rgba(59, 130, 246, 0.22));\n  color: #93c5fd;\n}\n\n.pq-map-region-select {\n  margin-left: auto;\n  max-width: 170px;\n  padding: 3px 6px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face, #1e2533);\n  color: var(--text, inherit);\n  font-size: 11px;\n}\n\n.pq-map-modal-body {\n  flex: 1 1 auto;\n  min-height: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 1fr);\n  overflow: hidden;\n}\n\n@media (max-width: 680px) {\n  .pq-map-modal-body {\n    grid-template-columns: minmax(0, 1fr);\n    grid-template-rows: minmax(0, 1fr) auto;\n  }\n}\n\n.pq-map-list-pane {\n  min-height: 0;\n  overflow-y: auto;\n  padding: 6px 8px;\n  border-right: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.25));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n}\n\n.pq-map-region-hd {\n  position: sticky;\n  top: -6px;\n  z-index: 1;\n  padding: 3px 6px;\n  margin-top: 4px;\n  border-radius: 4px;\n  background: var(--face, #1e2533);\n  color: var(--text-dim, #94a3b8);\n  font-size: 10.5px;\n  font-weight: 700;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n}\n\n.pq-map-region-hd:first-child {\n  margin-top: 0;\n}\n\n.pq-map-row {\n  display: grid;\n  grid-template-columns: 20px minmax(0, 1fr) auto;\n  align-items: center;\n  gap: 6px;\n  padding: 5px 7px;\n  border-radius: 5px;\n  border: 1px solid transparent;\n  background: var(--face, rgba(30, 41, 59, 0.35));\n  cursor: pointer;\n  min-width: 0;\n}\n\n.pq-map-row:hover {\n  border-color: rgba(96, 165, 250, 0.45);\n  background: rgba(59, 130, 246, 0.1);\n}\n\n.pq-map-row.is-selected {\n  border-color: var(--select, #60a5fa);\n  background: rgba(59, 130, 246, 0.2);\n}\n\n.pq-map-row.is-here {\n  border-left: 3px solid #60a5fa;\n}\n\n.pq-map-star {\n  width: 20px;\n  height: 20px;\n  padding: 0;\n  border: 0;\n  border-radius: 4px;\n  background: transparent;\n  color: var(--text-dim, #64748b);\n  font-size: 13px;\n  line-height: 1;\n  cursor: pointer;\n}\n\n.pq-map-star:hover {\n  color: #fbbf24;\n}\n\n.pq-map-star.is-fav {\n  color: #fbbf24;\n}\n\n.pq-map-row-main {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n}\n\n.pq-map-row-title {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  font-weight: 600;\n  font-size: 12px;\n}\n\n.pq-map-row-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-map-row-sub {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-map-row-drop-hit {\n  font-size: 10.5px;\n  color: #6ee7b7;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-map-row-right {\n  display: flex;\n  flex-direction: column;\n  align-items: flex-end;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-map-fee {\n  font-size: 10.5px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-map-fee.is-free {\n  color: #34d399;\n}\n\n.pq-map-fee.is-portal {\n  color: #93c5fd;\n}\n\n.pq-map-fee.is-short {\n  color: #f87171;\n}\n\n.pq-map-pop {\n  font-size: 10px;\n  color: var(--text-dim, #94a3b8);\n  white-space: nowrap;\n}\n\n.pq-map-pop-on {\n  color: #34d399;\n}\n\n.pq-map-detail-pane {\n  min-height: 0;\n  overflow-y: auto;\n  padding: 10px 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  background: var(--face, rgba(15, 23, 42, 0.35));\n}\n\n.pq-map-detail-head {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding-bottom: 6px;\n  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.25));\n}\n\n.pq-map-detail-name {\n  font-size: 14px;\n  font-weight: 700;\n}\n\n.pq-map-detail-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 11px;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-map-thumb-box {\n  margin: 0;\n  padding: 6px;\n  border-radius: 6px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: rgba(8, 12, 22, 0.68);\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-map-thumb-box[hidden] {\n  display: none !important;\n}\n\n.pq-map-thumb-img {\n  display: block;\n  max-width: 100%;\n  max-height: 152px;\n  width: auto;\n  height: auto;\n  object-fit: contain;\n  border-radius: 4px;\n  cursor: zoom-in;\n  image-rendering: auto;\n}\n\n.pq-map-thumb-box.is-scene .pq-map-thumb-img {\n  width: 100%;\n  max-height: 146px;\n  object-fit: cover;\n}\n\n.pq-map-thumb-box.is-zoomed .pq-map-thumb-img {\n  max-height: 280px;\n  object-fit: contain;\n  cursor: zoom-out;\n}\n\n.pq-map-thumb-cap {\n  font-size: 10px;\n  color: var(--text-dim, #94a3b8);\n  line-height: 1.2;\n}\n\n.pq-map-thumb-cap[hidden] {\n  display: none !important;\n}\n\n.pq-map-detail-sec {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-map-detail-sec-title {\n  font-size: 11px;\n  font-weight: 700;\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-map-chip-wrap {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px;\n}\n\n.pq-map-chip {\n  padding: 2px 7px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: var(--face-2, rgba(15, 23, 42, 0.35));\n  color: var(--text, #e2e8f0);\n  font-family: inherit;\n  font-size: 10.5px;\n  line-height: 1.35;\n}\n\n.pq-map-chip.is-clickable {\n  cursor: pointer;\n  transition: border-color 120ms ease, background-color 120ms ease;\n}\n\n.pq-map-chip.is-clickable:hover {\n  border-color: var(--select, #60a5fa);\n  background: rgba(59, 130, 246, 0.18);\n}\n\n.pq-map-chip.is-more {\n  color: #93c5fd;\n  border-style: dashed;\n}\n\n.pq-map-chip.is-hit {\n  border-color: rgba(52, 211, 153, 0.78);\n  background: rgba(16, 185, 129, 0.22);\n  color: #a7f3d0;\n  font-weight: 700;\n}\n\n/* 怪物 / 道具詳情下鑽頁 */\n.pq-detail-nav {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.22));\n}\n\n.pq-entity-head {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding-bottom: 6px;\n  border-bottom: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.24));\n}\n\n.pq-entity-art {\n  width: 64px;\n  height: 64px;\n  flex-shrink: 0;\n  border-radius: 6px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: rgba(8, 12, 22, 0.65);\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 4px;\n}\n\n.pq-entity-art.is-item {\n  width: 48px;\n  height: 48px;\n}\n\n.pq-entity-art[hidden] {\n  display: none !important;\n}\n\n.pq-entity-sprite {\n  max-width: 100%;\n  max-height: 100%;\n  object-fit: contain;\n}\n\n.pq-entity-item-ico {\n  width: 32px;\n  height: 32px;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-entity-head-info {\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n}\n\n.pq-entity-title-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n}\n\n.pq-stat-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 4px;\n}\n\n.pq-stat-cell {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 3px 6px;\n  border-radius: 4px;\n  background: var(--face-2, rgba(15, 23, 42, 0.4));\n  border: 1px solid rgba(148, 163, 184, 0.16);\n  font-size: 10.5px;\n}\n\n.pq-stat-k {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-stat-v {\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-entity-subline {\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-elem-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 3px;\n}\n\n.pq-elem-pill {\n  padding: 1px 5px;\n  border-radius: 3px;\n  border: 1px solid rgba(148, 163, 184, 0.24);\n  background: var(--face-2, rgba(15, 23, 42, 0.35));\n  color: var(--text-dim, #94a3b8);\n  font-size: 10px;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-elem-pill.is-weak {\n  border-color: rgba(52, 211, 153, 0.45);\n  background: rgba(16, 185, 129, 0.14);\n  color: #34d399;\n  font-weight: 600;\n}\n\n.pq-elem-pill.is-weak-hi {\n  border-color: rgba(52, 211, 153, 0.7);\n  background: rgba(16, 185, 129, 0.24);\n  color: #6ee7b7;\n  font-weight: 700;\n}\n\n.pq-elem-pill.is-resist {\n  border-color: rgba(248, 113, 113, 0.38);\n  background: rgba(239, 68, 68, 0.12);\n  color: #fca5a5;\n}\n\n.pq-item-desc {\n  padding: 6px 8px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.28));\n  background: rgba(8, 12, 22, 0.55);\n  white-space: pre-line;\n  font-size: 11px;\n  line-height: 1.48;\n}\n\n.pq-spec-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 3px;\n}\n\n.pq-spec-row {\n  display: grid;\n  grid-template-columns: 74px minmax(0, 1fr);\n  gap: 6px;\n  padding: 2px 6px;\n  border-radius: 4px;\n  background: var(--face-2, rgba(15, 23, 42, 0.35));\n  font-size: 10.5px;\n}\n\n.pq-spec-k {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-spec-v {\n  min-width: 0;\n  word-break: break-word;\n}\n\n.pq-entity-list {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 3px;\n}\n\n.pq-entity-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  width: 100%;\n  padding: 4px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(148, 163, 184, 0.2);\n  background: var(--face-2, rgba(15, 23, 42, 0.38));\n  color: var(--text, #e2e8f0);\n  font-family: inherit;\n  font-size: 11px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.pq-entity-row:hover {\n  border-color: var(--select, #60a5fa);\n  background: rgba(59, 130, 246, 0.16);\n}\n\n.pq-entity-row.is-card {\n  border-color: rgba(192, 132, 252, 0.42);\n  background: rgba(168, 85, 247, 0.12);\n}\n\n.pq-entity-row-l {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  min-width: 0;\n}\n\n.pq-entity-row-col {\n  display: flex;\n  flex-direction: column;\n  gap: 1px;\n  min-width: 0;\n}\n\n.pq-entity-row-name {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-weight: 600;\n}\n\n.pq-entity-row-sub {\n  font-size: 10px;\n  color: var(--text-dim, #94a3b8);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-entity-row-r {\n  flex-shrink: 0;\n  font-size: 10.5px;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-mini-ico {\n  width: 18px;\n  height: 18px;\n  flex-shrink: 0;\n  object-fit: contain;\n  image-rendering: pixelated;\n}\n\n.pq-mini-ico[hidden] {\n  display: none !important;\n}\n\n.pq-map-chip.is-mvp {\n  border-color: rgba(248, 113, 113, 0.55);\n  background: rgba(239, 68, 68, 0.16);\n  color: #fca5a5;\n  font-weight: 700;\n}\n\n.pq-map-chip.is-boss {\n  border-color: rgba(251, 191, 36, 0.5);\n  background: rgba(245, 158, 11, 0.14);\n  color: #fcd34d;\n  font-weight: 600;\n}\n\n.pq-map-chip.is-card {\n  border-color: rgba(192, 132, 252, 0.5);\n  background: rgba(168, 85, 247, 0.16);\n  color: #d8b4fe;\n  font-weight: 600;\n}\n\n.pq-map-modal-foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 12px;\n  border-top: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.3));\n  background: var(--face, #1e2533);\n}\n\n.pq-map-foot-info {\n  font-size: 11px;\n  color: var(--text-dim, #94a3b8);\n  min-width: 0;\n}\n\n.pq-map-foot-acts {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  flex-shrink: 0;\n}\n\n.pq-map-go-btn {\n  padding: 6px 14px;\n  border-radius: 5px;\n  border: 1px solid #3b82f6;\n  background: linear-gradient(180deg, #2563eb, #1d4ed8);\n  color: #fff;\n  font-size: 12px;\n  font-weight: 700;\n  cursor: pointer;\n}\n\n.pq-map-go-btn:hover:not(:disabled) {\n  background: linear-gradient(180deg, #3b82f6, #2563eb);\n}\n\n.pq-map-go-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n\n.pq-map-empty {\n  padding: 18px 8px;\n  text-align: center;\n  color: var(--text-dim, #94a3b8);\n  font-size: 11.5px;\n}";
+      (document.head || document.documentElement).appendChild(style);
+    }
+    if (!document.getElementById("pq-tm-console-location-light")) {
+      const light = document.createElement("style");
+      light.id = "pq-tm-console-location-light";
+      light.textContent = "/* mgb2：遊戲是淺色主題時，文字顏色加深（原本的淡色是給深色主題用的） */\n.pq-loc-light .pq-loc-shell, .pq-loc-light .pq-map-modal { color: #1f2937; }\n.pq-loc-light .pq-loc-badge { color: #475569; }\n.pq-loc-light .pq-loc-badge.is-ok, .pq-loc-light .pq-loc-mvp-pill.is-alive, .pq-loc-light .pq-map-fee.is-free, .pq-loc-light .pq-map-pop-on, .pq-loc-light .pq-loc-feedback[data-tone=\"ok\"] { color: #047857; }\n.pq-loc-light .pq-loc-badge.is-warn, .pq-loc-light .pq-loc-mvp-pill.is-respawn, .pq-loc-light .pq-loc-rot-banner.is-warn, .pq-loc-light .pq-loc-notice.is-event { color: #a16207; }\n.pq-loc-light .pq-loc-badge.is-danger, .pq-loc-light .pq-map-fee.is-short, .pq-loc-light .pq-loc-feedback[data-tone=\"error\"], .pq-loc-light .pq-loc-mini-btn.is-danger:hover:not(:disabled) { color: #b91c1c; }\n.pq-loc-light .pq-loc-badge.is-accent, .pq-loc-light .pq-loc-rot-banner, .pq-loc-light .pq-loc-rot-next, .pq-loc-light .pq-map-fee.is-portal, .pq-loc-light .pq-loc-act-btn.is-active, .pq-loc-light .pq-loc-mini-btn.is-active, .pq-loc-light .pq-map-tab.is-active, .pq-loc-light .pq-map-chip.is-more { color: #1d4ed8; }\n.pq-loc-light .pq-loc-alert { color: #b91c1c; background: rgba(239, 68, 68, 0.10); }\n.pq-loc-light .pq-loc-buff-name { color: #15803d; }\n.pq-loc-light .pq-loc-buff-time, .pq-loc-light .pq-loc-target-hp-text, .pq-loc-light .pq-loc-save-row, .pq-loc-light .pq-loc-rot-status, .pq-loc-light .pq-loc-notice, .pq-loc-light .pq-map-row-sub, .pq-loc-light .pq-map-detail-meta, .pq-loc-light .pq-map-foot-info, .pq-loc-light .pq-map-pop, .pq-loc-light .pq-map-fee { color: #475569; }\n.pq-loc-light .pq-loc-cur-map:hover, .pq-loc-light .pq-loc-mvp-map-btn:hover:not(:disabled) { color: #1d4ed8; }\n.pq-loc-light .pq-loc-memo-go-icon, .pq-loc-light .pq-loc-memo-row.is-here .pq-loc-slot-num { color: #1d4ed8; }\n.pq-loc-light .pq-map-row-drop-hit { color: #047857; }\n.pq-loc-light .pq-map-chip.is-hit { color: #065f46; }\n.pq-loc-light .pq-map-chip.is-mvp, .pq-loc-light .pq-elem-pill.is-resist { color: #b91c1c; }\n.pq-loc-light .pq-map-chip.is-boss { color: #a16207; }\n.pq-loc-light .pq-map-chip.is-card { color: #7e22ce; }\n.pq-loc-light .pq-elem-pill.is-weak, .pq-loc-light .pq-elem-pill.is-weak-hi { color: #047857; }\n";
+      (document.head || document.documentElement).appendChild(light);
+    }
+
+    const IDB_CACHE_NAME = "pq-tm-loc-cache";
+    const IDB_CACHE_STORE = "kv";
+    const IDB_CACHE_KEY = "catalogs_v12";
+    const CATALOG_SCHEMA_VERSION = 12;
+    const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
+    const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill|map)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
+
+    let memoryCache = null;
+    let catalogSyncInFlight = null;
+
+    function idbRead(key) {
+      return new Promise((resolve) => {
+        if (typeof indexedDB === "undefined") { resolve(null); return; }
+        try {
+          const req = indexedDB.open(IDB_CACHE_NAME, 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains(IDB_CACHE_STORE)) {
+              req.result.createObjectStore(IDB_CACHE_STORE);
+            }
+          };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            try {
+              const tx = db.transaction(IDB_CACHE_STORE, "readonly");
+              const getReq = tx.objectStore(IDB_CACHE_STORE).get(key);
+              tx.oncomplete = () => { db.close(); resolve(getReq.result || null); };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch {
+              db.close();
+              resolve(null);
+            }
+          };
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+
+    function idbWrite(key, value) {
+      return new Promise((resolve) => {
+        if (typeof indexedDB === "undefined") { resolve(); return; }
+        try {
+          const req = indexedDB.open(IDB_CACHE_NAME, 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains(IDB_CACHE_STORE)) {
+              req.result.createObjectStore(IDB_CACHE_STORE);
+            }
+          };
+          req.onerror = () => resolve();
+          req.onblocked = () => resolve();
+          req.onsuccess = () => {
+            const db = req.result;
+            try {
+              const tx = db.transaction(IDB_CACHE_STORE, "readwrite");
+              tx.objectStore(IDB_CACHE_STORE).put(value, key);
+              tx.oncomplete = () => { db.close(); resolve(); };
+              tx.onerror = () => { db.close(); resolve(); };
+              tx.onabort = () => { db.close(); resolve(); };
+            } catch {
+              db.close();
+              resolve();
+            }
+          };
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    async function readLocalResourcePackIndex(watchManifest = {}) {
+      try {
+        if (typeof indexedDB === "undefined") return { packSig: "none", paths: [] };
+        if (typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases().catch(() => null);
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) {
+            return { packSig: "none", paths: [] };
+          }
+        }
+        const records = await new Promise((resolve) => {
+          let aborted = false;
+          const req = indexedDB.open("norn-resource-pack", 1);
+          req.onupgradeneeded = () => {
+            aborted = true;
+            try { req.transaction?.abort(); } catch {}
+          };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (aborted || !db.objectStoreNames.contains("packs")) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            try {
+              const tx = db.transaction("packs", "readonly");
+              const store = tx.objectStore("packs");
+              const keysReq = store.getAllKeys();
+              const valsReq = store.getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const keys = keysReq.result || [];
+                const vals = valsReq.result || [];
+                const map = new Map();
+                for (let i = 0; i < keys.length; i += 1) map.set(String(keys[i]), vals[i]);
+                resolve(map);
+              };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch {
+              db.close();
+              resolve(null);
+            }
+          };
+        });
+
+        if (!records || records.size === 0) return { packSig: "none", paths: [] };
+        const paths = new Set();
+        const sigParts = [];
+
+        const cur = records.get("current");
+        if (cur && cur.enabled !== false) {
+          const fileMap = cur.files instanceof Map ? cur.files : (cur.data instanceof Map ? cur.data : null);
+          if (fileMap) {
+            sigParts.push(`base:${cur.name || ""}:${cur.bytes || fileMap.size}`);
+            for (const key of fileMap.keys()) {
+              if (typeof key === "string" && TRACKED_PATH_RE.test(key)) paths.add(key);
+            }
+          }
+        }
+
+        const watchKeys = [...records.keys()].filter((k) => k.startsWith("watch:")).sort();
+        for (const wk of watchKeys) {
+          const entry = records.get(wk);
+          if (!entry || typeof entry !== "object") continue;
+          const group = String(entry.group || wk.slice(6));
+          const meta = watchManifest && typeof watchManifest === "object" ? watchManifest[group] : null;
+          const blob = entry.archive instanceof Blob
+            ? entry.archive
+            : (entry.bytes ? new Blob([entry.bytes]) : null);
+          if (!blob) continue;
+          sigParts.push(`w:${group}:${entry.digest || blob.size}`);
+          if (meta && Number.isFinite(meta.offset) && Number.isFinite(meta.length) && blob.size >= meta.offset + meta.length) {
+            try {
+              const indexObj = JSON.parse(await blob.slice(meta.offset, meta.offset + meta.length).text());
+              if (indexObj && typeof indexObj === "object") {
+                for (const p of Object.keys(indexObj)) {
+                  if (TRACKED_PATH_RE.test(p)) paths.add(p);
+                }
+              }
+            } catch {}
+          }
+        }
+
+        if (paths.size === 0 && sigParts.length === 0) {
+          return { packSig: "none", paths: [] };
+        }
+        return {
+          packSig: sigParts.length ? sigParts.join("|") : "none",
+          paths: [...paths],
+        };
+      } catch {
+        return { packSig: "none", paths: [] };
+      }
+    }
+
+    async function loadRuntimeCatalogs(forceRefresh = false) {
+      if (catalogSyncInFlight) return catalogSyncInFlight;
+      catalogSyncInFlight = (async () => {
+        const CC = sandboxRoot.CatalogCache;
+        const saved = memoryCache || await idbRead(IDB_CACHE_KEY);
+        if (saved && saved.schemaVersion === CATALOG_SCHEMA_VERSION && saved.catalogs) {
+          memoryCache = saved;
+        }
+        const quickPackState = await readLocalResourcePackIndex(memoryCache?.watchManifest || {});
+
+        if (
+          !forceRefresh &&
+          memoryCache &&
+          memoryCache.schemaVersion === CATALOG_SCHEMA_VERSION &&
+          memoryCache.builtAt &&
+          Date.now() - (memoryCache.checkedAt || 0) < CATALOG_CHECK_TTL_MS &&
+          memoryCache.packSig === quickPackState.packSig &&
+          Array.isArray(memoryCache.catalogs?.roCatalog) &&
+          memoryCache.catalogs.roCatalog.length > 0 &&
+          memoryCache.catalogs?.monsterDetails &&
+          memoryCache.catalogs?.itemDetails
+        ) {
+          return memoryCache;
+        }
+
+        const htmlRes = await fetch("/", { cache: "no-store", credentials: "same-origin" });
+        if (!htmlRes.ok) throw new Error("無法讀取首頁");
+        const indexHtml = await htmlRes.text();
+        const firstPass = CC.extractAssetFilenamesFromIndex(indexHtml, "");
+        if (!firstPass.indexFile) throw new Error("找不到前端索引入口");
+
+        const indexRes = await fetch(`/assets/${firstPass.indexFile}`, { cache: "default", credentials: "same-origin" });
+        if (!indexRes.ok) throw new Error("無法讀取前端索引檔");
+        const indexSrc = await indexRes.text();
+        const assets = CC.extractAssetFilenamesFromIndex(indexHtml, indexSrc);
+        if (!assets.packFile) throw new Error("找不到遊戲資料包");
+        const watchManifest = CC.parseWatchManifestFromIndex(indexSrc);
+
+        const packState = await readLocalResourcePackIndex(watchManifest);
+        const assetKey = [CATALOG_SCHEMA_VERSION, assets.packFile, assets.gameplayFile, packState.packSig].join("|");
+
+        if (
+          !forceRefresh &&
+          memoryCache &&
+          memoryCache.schemaVersion === CATALOG_SCHEMA_VERSION &&
+          memoryCache.assetKey === assetKey &&
+          Array.isArray(memoryCache.catalogs?.roCatalog) &&
+          memoryCache.catalogs.roCatalog.length > 0
+        ) {
+          memoryCache = { ...memoryCache, checkedAt: Date.now(), watchManifest };
+          void idbWrite(IDB_CACHE_KEY, memoryCache);
+          return memoryCache;
+        }
+
+        const [packText, gameplayText] = await Promise.all([
+          fetch(`/assets/${assets.packFile}`, { cache: "default", credentials: "same-origin" }).then((r) => {
+            if (!r.ok) throw new Error("無法讀取遊戲資料包");
+            return r.text();
+          }),
+          assets.gameplayFile
+            ? fetch(`/assets/${assets.gameplayFile}`, { cache: "default", credentials: "same-origin" }).then((r) => (r.ok ? r.text() : "")).catch(() => "")
+            : Promise.resolve(""),
+        ]);
+
+        const parsedPack = CC.parsePackAsset(packText);
+        const regionRules = CC.parseRegionRulesFromGameplay(gameplayText);
+        const unlockedPaths = new Set(packState.paths || []);
+        const built = CC.buildAllCatalogs(
+          parsedPack,
+          { statuses: {}, buffs: {} },
+          unlockedPaths,
+          regionRules,
+          [],
+          null,
+          []
+        );
+
+        const subset = {
+          roCatalog: built.roCatalog,
+          marketTowns: built.marketTowns,
+          monsterMeta: built.monsterMeta,
+          monsterDetails: built.monsterDetails,
+          mapDrops: built.mapDrops,
+          itemLabels: built.itemLabels,
+          itemDetails: built.itemDetails,
+          dropCatalog: built.dropCatalog,
+          equipReq: built.equipReq,
+          jobLabels: built.jobLabels,
+        };
+        memoryCache = {
+          schemaVersion: CATALOG_SCHEMA_VERSION,
+          assetKey,
+          packSig: packState.packSig,
+          watchManifest,
+          checkedAt: Date.now(),
+          builtAt: Date.now(),
+          catalogs: subset,
+        };
+        void idbWrite(IDB_CACHE_KEY, memoryCache);
+        return memoryCache;
+      })().finally(() => {
+        catalogSyncInFlight = null;
+      });
+      return catalogSyncInFlight;
+    }
+
+    const chromeShim = {
+      runtime: {
+        getURL(p) {
+          return String(p || "");
+        },
+        async sendMessage(message) {
+          if (message?.type === "ro-vault:get-catalogs") {
+            try {
+              const payload = await loadRuntimeCatalogs(message.forceRefresh === true);
+              const all = payload?.catalogs || {};
+              const keys = Array.isArray(message.keys) ? message.keys : Object.keys(all);
+              const catalogs = {};
+              for (const k of keys) {
+                if (Object.prototype.hasOwnProperty.call(all, k)) catalogs[k] = all[k];
+              }
+              return { ok: true, catalogs, meta: { watchManifest: payload?.watchManifest || {} } };
+            } catch (err) {
+              return { ok: false, error: err?.message || String(err) };
+            }
+          }
+          return { ok: false };
+        },
+      },
+      storage: null,
+    };
+
+    const sandboxRoot = {
+      chrome: chromeShim,
+      crypto: window.crypto,
+    };
+
+    // ── Bundled Modules (scoped to sandboxRoot, zero global pollution) ───────
+    (function (globalThis, module, chrome) {
+      // [Module 1/2] catalog-cache.js
+(() => {
+  const EXEMPT_SKILLS = new Set([
+    "NPC_ANTIMAGIC", "NPC_CRITICALWOUND", "NPC_DRAGONFEAR", "NPC_EARTHQUAKE",
+    "NPC_HELLJUDGEMENT", "NPC_PULSESTRIKE", "NPC_SLOWCAST", "NPC_STONESKIN",
+    "NPC_WIDEBLEEDING", "NPC_WIDECURSE", "NPC_WIDESILENCE",
+  ]);
+  const EXEMPT_MONSTERS = new Set([1304, 1311, 1829, 1830]);
+
+  function parseRegionRulesFromGameplay(gameplaySrc) {
+    const rules = [];
+    if (typeof gameplaySrc !== "string" || !gameplaySrc) return rules;
+    const arrMatch = gameplaySrc.match(/\[(\{name:[`'"]([^`'"]+)[`'"],match:\/([^/]+)\/\}(?:,\{name:[`'"][^`'"]+[`'"],match:\/[^/]+\/\})+)\]/);
+    if (!arrMatch) return rules;
+    const itemRe = /\{name:[`'"]([^`'"]+)[`'"],match:\/([^/]+)\/\}/g;
+    let m;
+    while ((m = itemRe.exec(arrMatch[1])) !== null) {
+      try {
+        rules.push([m[1], new RegExp(m[2])]);
+      } catch {}
+    }
+    return rules;
+  }
+
+  function parseContentStagesFromGameplay(gameplaySrc) {
+    const stages = [];
+    if (typeof gameplaySrc !== "string" || !gameplaySrc) return stages;
+    const re = /\{stage:(\d+),[^}]*?ep:[`'"]([^`'"]+)[`'"],title:[`'"]([^`'"]*)[`'"],[^}]*?maps:\/([^/]+)\/([a-z]*)/g;
+    let m;
+    while ((m = re.exec(gameplaySrc)) !== null) {
+      const stage = Number(m[1]);
+      if (!Number.isInteger(stage) || stage <= 0) continue;
+      try {
+        new RegExp(m[4], m[5] || "");
+        stages.push({ stage, ep: m[2], title: m[3], mapsPattern: m[4], mapsFlags: m[5] || "" });
+      } catch {}
+    }
+    stages.sort((a, b) => a.stage - b.stage);
+    return stages;
+  }
+
+  function parseWorldSwitchesFromGameplay(gameplaySrc) {
+    const src = String(gameplaySrc || "");
+    if (!src) return null;
+    let stage = undefined;
+    const mStage = src.match(/RO_CONTENT_STAGE\s*\?\s*Number\([^)]+\)\s*:\s*null\s*:\s*(\d+|null)\s*\}/)
+      || src.match(/WORLD_STAGE\s*=\s*(\d+|null)\b/);
+    if (mStage) {
+      stage = mStage[1] === "null" ? null : Number(mStage[1]);
+    }
+    let mapRegions = null;
+    const mReg = src.match(/mapRegions\s*:\s*\{([^}]+)\}/);
+    if (mReg) {
+      mapRegions = {};
+      const entryRe = /(?:"([^"]+)"|'([^']+)'|([^\s:,{}]+))\s*:\s*(!0|!1|true|false)/g;
+      let match;
+      while ((match = entryRe.exec(mReg[1])) !== null) {
+        const name = match[1] || match[2] || match[3];
+        const val = match[4] === "!0" || match[4] === "true";
+        if (name) mapRegions[name] = val;
+      }
+    }
+    if (stage === undefined && !mapRegions) return null;
+    return {
+      stage: stage === undefined ? null : stage,
+      mapRegions: mapRegions || {},
+    };
+  }
+
+  function parseUniversalShopItemIdsFromGameplay(gameplaySrc) {
+    const src = String(gameplaySrc || "");
+    if (!src) return [];
+    const m = src.match(/=\s*\[(1750\s*,\s*1751\s*,[\d,\s]+)\]/);
+    if (!m) return [];
+    return m[1]
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0);
+  }
+
+  function regionOfMap(mapId, regionRules = []) {
+    const id = String(mapId || "");
+    for (const [name, re] of regionRules) {
+      if (re.test(id)) return name;
+    }
+    return "其他";
+  }
+
+  /**
+   * Exact deterministic FNV-1a + Murmur finalizer used by playpq.com when a
+   * local resource pack does not unlock an entity's name.
+   */
+  function hashMask(key) {
+    const str = String(key);
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+    }
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return "#" + ((h ^ (h >>> 16)) >>> 0).toString(36).toUpperCase().padStart(7, "0");
+  }
+
+  // --- Pure, eval-free recursive-descent JS data-literal parser ---
+  // Strictly parses static literals (objects, arrays, strings, numbers, booleans,
+  // null/undefined, JSON.parse("...")) with zero code execution (MV3 CSP compliant).
+  function parseJsLiteral(src, startIdx = 0) {
+    const len = src.length;
+    let i = startIdx;
+
+    function skipWs() {
+      while (i < len) {
+        const c = src.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13 || c === 0xfeff) {
+          i++;
+        } else if (c === 47 && src.charCodeAt(i + 1) === 47) {
+          i += 2;
+          while (i < len && src.charCodeAt(i) !== 10) i++;
+        } else if (c === 47 && src.charCodeAt(i + 1) === 42) {
+          i += 2;
+          while (i < len && !(src.charCodeAt(i) === 42 && src.charCodeAt(i + 1) === 47)) i++;
+          i += 2;
+        } else {
+          break;
+        }
+      }
+    }
+
+    function readString(quote) {
+      i++; // opening quote
+      let out = "";
+      let chunkStart = i;
+      while (i < len) {
+        const ch = src[i];
+        if (ch === quote) {
+          if (i > chunkStart) out += src.slice(chunkStart, i);
+          i++;
+          return out;
+        }
+        if (ch === "\\") {
+          if (i > chunkStart) out += src.slice(chunkStart, i);
+          i++;
+          const esc = src[i++];
+          if (esc === "n") out += "\n";
+          else if (esc === "r") out += "\r";
+          else if (esc === "t") out += "\t";
+          else if (esc === "b") out += "\b";
+          else if (esc === "f") out += "\f";
+          else if (esc === "v") out += "\v";
+          else if (esc === "0") out += "\0";
+          else if (esc === "x") {
+            out += String.fromCharCode(parseInt(src.slice(i, i + 2), 16));
+            i += 2;
+          } else if (esc === "u") {
+            if (src[i] === "{") {
+              const close = src.indexOf("}", i + 1);
+              out += String.fromCodePoint(parseInt(src.slice(i + 1, close), 16));
+              i = close + 1;
+            } else {
+              out += String.fromCharCode(parseInt(src.slice(i, i + 4), 16));
+              i += 4;
+            }
+          } else if (esc === "\r") {
+            if (src[i] === "\n") i++;
+          } else if (esc === "\n") {
+            // line continuation
+          } else {
+            out += esc;
+          }
+          chunkStart = i;
+        } else {
+          i++;
+        }
+      }
+      throw new SyntaxError("Unterminated string literal");
+    }
+
+    function readNumber() {
+      const start = i;
+      if (src[i] === "-" || src[i] === "+") i++;
+      if (src[i] === "0" && (src[i + 1] === "x" || src[i + 1] === "X")) {
+        i += 2;
+        while (i < len && /[0-9a-fA-F]/.test(src[i])) i++;
+        return Number(src.slice(start, i));
+      }
+      while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      if (src[i] === ".") {
+        i++;
+        while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      }
+      if (src[i] === "e" || src[i] === "E") {
+        i++;
+        if (src[i] === "+" || src[i] === "-") i++;
+        while (i < len && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) i++;
+      }
+      const raw = src.slice(start, i);
+      const num = Number(raw);
+      if (Number.isNaN(num)) throw new SyntaxError("Invalid number: " + raw);
+      return num;
+    }
+
+    function readIdent() {
+      const start = i;
+      while (i < len) {
+        const c = src.charCodeAt(i);
+        const ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36 || c > 127;
+        if (!ok) break;
+        i++;
+      }
+      return src.slice(start, i);
+    }
+
+    function readValue() {
+      skipWs();
+      if (i >= len) throw new SyntaxError("Unexpected end of input");
+      const ch = src[i];
+      if (ch === "{") return readObject();
+      if (ch === "[") return readArray();
+      if (ch === "\"" || ch === "'" || ch === "`") {
+        const str = readString(ch);
+        if (src.startsWith(".split(", i)) {
+          i += 7;
+          skipWs();
+          const delim = readValue();
+          skipWs();
+          if (src[i] !== ")") throw new SyntaxError("Expected ')' after .split");
+          i++;
+          return str.split(String(delim));
+        }
+        return str;
+      }
+      if (ch === "!") {
+        i++;
+        const operand = readValue();
+        return !operand;
+      }
+      if (ch === "-" || ch === "+" || ch === "." || (ch >= "0" && ch <= "9")) {
+        if (src.startsWith("Infinity", i + (ch === "-" || ch === "+" ? 1 : 0))) {
+          const sign = ch === "-" ? -1 : 1;
+          i += (ch === "-" || ch === "+" ? 1 : 0) + 8;
+          return sign * Infinity;
+        }
+        return readNumber();
+      }
+      if (src.startsWith("JSON.parse(", i)) {
+        i += 11;
+        skipWs();
+        const jsonStr = readValue();
+        skipWs();
+        if (src[i] !== ")") throw new SyntaxError("Expected ')' after JSON.parse");
+        i++;
+        return JSON.parse(jsonStr);
+      }
+      if (src.startsWith("void", i) && !/[A-Za-z0-9_$]/.test(src[i + 4] || "")) {
+        i += 4;
+        readValue();
+        return undefined;
+      }
+      const id = readIdent();
+      if (id === "true") return true;
+      if (id === "false") return false;
+      if (id === "null") return null;
+      if (id === "undefined") return undefined;
+      if (id === "Infinity") return Infinity;
+      if (id === "NaN") return NaN;
+      throw new SyntaxError("Unexpected token '" + id + "' at " + i);
+    }
+
+    function readArray() {
+      i++; // '['
+      const arr = [];
+      skipWs();
+      while (i < len && src[i] !== "]") {
+        if (src[i] === ",") {
+          arr.push(undefined);
+          i++;
+          skipWs();
+          continue;
+        }
+        arr.push(readValue());
+        skipWs();
+        if (src[i] === ",") {
+          i++;
+          skipWs();
+        } else {
+          break;
+        }
+      }
+      if (src[i] !== "]") throw new SyntaxError("Expected ']' at " + i);
+      i++;
+      return arr;
+    }
+
+    function readObject() {
+      i++; // '{'
+      const obj = {};
+      skipWs();
+      while (i < len && src[i] !== "}") {
+        let key;
+        const ch = src[i];
+        if (ch === "\"" || ch === "'" || ch === "`") {
+          key = readString(ch);
+        } else if (ch >= "0" && ch <= "9") {
+          key = String(readNumber());
+        } else {
+          key = readIdent();
+          if (!key) throw new SyntaxError("Expected property key at " + i);
+        }
+        skipWs();
+        if (src[i] !== ":") throw new SyntaxError("Expected ':' after key '" + key + "' at " + i);
+        i++;
+        const val = readValue();
+        obj[key] = val;
+        skipWs();
+        if (src[i] === ",") {
+          i++;
+          skipWs();
+        } else {
+          break;
+        }
+      }
+      if (src[i] !== "}") throw new SyntaxError("Expected '}' at " + i);
+      i++;
+      return obj;
+    }
+
+    const value = readValue();
+    return { value, end: i };
+  }
+
+  function findTopLevelKeyIndex(packSrc, targetKey) {
+    const start = packSrc.indexOf("var e={");
+    if (start < 0) return -1;
+    let i = start + 6;
+    const len = packSrc.length;
+    let depth = 0;
+    let inStr = false;
+    let strCh = "";
+    let esc = false;
+    const prefix = targetKey + ":";
+    for (; i < len; i++) {
+      const ch = packSrc[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === strCh) inStr = false;
+        continue;
+      }
+      if (ch === "`" || ch === "\"" || ch === "'") {
+        inStr = true;
+        strCh = ch;
+        continue;
+      }
+      if (ch === "{" || ch === "[") {
+        depth++;
+        continue;
+      }
+      if (ch === "}" || ch === "]") {
+        depth--;
+        if (depth === 0) break;
+        continue;
+      }
+      if (depth === 1 && (packSrc[i - 1] === "{" || packSrc[i - 1] === ",")) {
+        if (packSrc.startsWith(prefix, i)) {
+          return i + prefix.length;
+        }
+      }
+    }
+    return -1;
+  }
+
+  function parsePackAsset(packSrc) {
+    const readKey = (key, fallback) => {
+      const idx = findTopLevelKeyIndex(packSrc, key);
+      if (idx < 0) return fallback;
+      return parseJsLiteral(packSrc, idx).value;
+    };
+    const items = readKey("items", []);
+    const monsters = readKey("monsters", []);
+    const maps = readKey("maps", []);
+    const jobs = readKey("jobs", []);
+    const skills = readKey("skills", []);
+    const shops = readKey("shops", []);
+    const homunculi = readKey("homunculi", []);
+    const pets = readKey("pets", []);
+    const produce = readKey("produce", []);
+    const arrows = readKey("arrows", []);
+    const refine = packSrc ? readKey("refine", {}) : {};
+    const refineServices = readKey("refineServices", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+  }
+
+  function parseWatchManifestFromIndex(indexSrc) {
+    if (typeof indexSrc !== "string") return {};
+    const marker = indexSrc.indexOf("playpq-watch-v1");
+    if (marker < 0) return {};
+    const searchFrom = Math.max(0, marker - 4000);
+    const atlasIdx = indexSrc.indexOf("{atlas:{", searchFrom);
+    if (atlasIdx < 0 || atlasIdx > marker) return {};
+    try {
+      const parsed = parseJsLiteral(indexSrc, atlasIdx).value;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function parsePetStatusAndBuffLabels(petSrc) {
+    const statuses = {};
+    const buffs = {};
+    if (typeof petSrc !== "string" || !petSrc) return { statuses, buffs };
+
+    // Extract status label map(s) containing known status keys (e.g. aeterna, adrenaline, assumptio)
+    for (const anchor of ["adrenaline:", "aeterna:"]) {
+      let pos = -1;
+      while ((pos = petSrc.indexOf(anchor, pos + 1)) !== -1) {
+        const brace = petSrc.lastIndexOf("{", pos);
+        if (brace < 0 || pos - brace > 2000) continue;
+        try {
+          const obj = parseJsLiteral(petSrc, brace).value;
+          if (obj && typeof obj === "object") {
+            for (const [k, v] of Object.entries(obj)) {
+              if (typeof v === "string" && v.length > 0 && v.length <= 40) {
+                statuses[k] = v;
+              }
+            }
+          }
+        } catch {}
+      }
+    }
+
+    // Extract food/consumable buff definitions (e.g. vitFood3:{id:`vitFood3`,name:`...`})
+    const buffRe = /([A-Za-z0-9_]+):\{id:[`'"]\1[`'"],name:[`'"]([^`'"]+)[`'"]/g;
+    let bm;
+    while ((bm = buffRe.exec(petSrc)) !== null) {
+      if (bm[2] && bm[2].length <= 40) buffs[bm[1]] = bm[2];
+    }
+    return { statuses, buffs };
+  }
+
+  function extractAssetFilenamesFromIndex(indexHtml, indexSrc) {
+    const indexMatch = typeof indexHtml === "string"
+      ? indexHtml.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/)
+      : null;
+    const indexFile = indexMatch ? indexMatch[1] : "";
+    const packMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/pack-[A-Za-z0-9_-]+\.js/)
+      : null;
+    const petMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/pet-[A-Za-z0-9_-]+\.js/)
+      : null;
+    const gameplayMatch = typeof indexSrc === "string"
+      ? indexSrc.match(/gameplay-[A-Za-z0-9_-]+\.js/)
+      : null;
+    return {
+      indexFile,
+      packFile: packMatch ? packMatch[0] : "",
+      petFile: petMatch ? petMatch[0] : "",
+      gameplayFile: gameplayMatch ? gameplayMatch[0] : "",
+    };
+  }
+
+  /**
+   * Mirrors playpq.com's exact resource-pack name unlocking logic.
+   * When `unlockedPaths` has no matching asset, names resolve to `#XXXXXXX` hash codes.
+   */
+  function createNameResolver(pack, unlockedPaths) {
+    const has = path => Boolean(unlockedPaths && typeof unlockedPaths.has === "function" && unlockedPaths.has(path));
+    const itemMask = new Map();
+    const monsterMask = new Map();
+    const skillMask = new Map();
+    const mapMask = new Map();
+
+    const items = Array.isArray(pack.items) ? pack.items : [];
+    const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
+    const skills = Array.isArray(pack.skills) ? pack.skills : [];
+    const maps = Array.isArray(pack.maps) ? pack.maps : [];
+
+    for (const it of items) {
+      if (!has(`client/item/${it.id}.png`)) {
+        itemMask.set(it.id, hashMask(`item/${it.id}`));
+      }
+    }
+    for (const m of monsters) {
+      if (!has(`client/monster/${m.id}.png`)) {
+        monsterMask.set(m.id, hashMask(`monster/${m.id}`));
+      }
+    }
+    for (const s of skills) {
+      if (!has(`client/skill/${s.id}.png`)) {
+        skillMask.set(s.id, hashMask(`skill/${s.id}`));
+      }
+    }
+    for (const mp of maps) {
+      if (!has(`client/map/${mp.id}.png`) && !has(`client/backdrop/map/${mp.id}.jpg`)) {
+        mapMask.set(mp.id, hashMask(`map/${mp.id}`));
+      }
+    }
+
+    const canClearExempt = (list, mask, exempt) => (
+      mask.size > 0 &&
+      list.some(e => !exempt.has(e.id)) &&
+      [...mask.keys()].every(id => exempt.has(id))
+    );
+    if (canClearExempt(skills, skillMask, EXEMPT_SKILLS)) skillMask.clear();
+    if (canClearExempt(monsters, monsterMask, EXEMPT_MONSTERS)) monsterMask.clear();
+
+    const hideRegions = mapMask.size > 0;
+    const hideStatuses = skillMask.size > 0;
+    const hideJobs = !has("avatar/manifest.json");
+    const hideHomuns = hideStatuses || monsterMask.size > 0;
+
+    return {
+      itemName(it) {
+        if (!it) return "";
+        return itemMask.get(it.id) ?? String(it.name ?? it.id);
+      },
+      itemNameById(id, fallback = "") {
+        return itemMask.get(id) ?? (fallback || hashMask(`item/${id}`));
+      },
+      monsterName(m) {
+        if (!m) return "";
+        return monsterMask.get(m.id) ?? String(m.name ?? m.id);
+      },
+      skillName(s) {
+        if (!s) return "";
+        return skillMask.get(s.id) ?? String(s.name ?? s.id);
+      },
+      skillNameById(id, fallback = "") {
+        return skillMask.get(id) ?? (fallback || hashMask(`skill/${id}`));
+      },
+      mapName(mp) {
+        if (!mp) return "";
+        return mapMask.get(mp.id) ?? String(mp.name ?? mp.id);
+      },
+      jobName(job) {
+        if (!job) return "";
+        const id = typeof job === "string" ? job : job.id;
+        const name = typeof job === "string" ? job : (job.name ?? job.id);
+        return hideJobs ? hashMask(`job/${id}`) : String(name);
+      },
+      homunName(h) {
+        if (!h) return "";
+        return hideHomuns ? hashMask(`homun/${h.id}`) : String(h.name ?? h.id);
+      },
+      regionName(region) {
+        return hideRegions ? hashMask(`region/${region}`) : region;
+      },
+      stageTitle(title) {
+        return hideRegions ? "" : String(title || "");
+      },
+      statusName(id, raw) {
+        return hideStatuses ? hashMask(`status/${id}`) : raw;
+      },
+      buffName(id, raw) {
+        if (skillMask.has(id)) return skillMask.get(id);
+        return hideStatuses ? hashMask(`buff/${id}`) : raw;
+      },
+      stats: {
+        patched: Boolean(unlockedPaths && unlockedPaths.size > 0),
+        unlockedCount: unlockedPaths ? unlockedPaths.size : 0,
+        hideJobs,
+        maskedItems: itemMask.size,
+        maskedMonsters: monsterMask.size,
+        maskedSkills: skillMask.size,
+        maskedMaps: mapMask.size,
+      },
+    };
+  }
+
+  function classifyItemTag(it) {
+    if (it.category === "consumable") {
+      const eff = it.effect;
+      if (eff && typeof eff === "object") {
+        if (eff.healHp && eff.healSp) return "hpsp";
+        if (eff.healHp) return "hp";
+        if (eff.healSp) return "sp";
+        if (eff.buff) return "buff";
+      }
+      return "consumable";
+    }
+    return String(it.category || "etc");
+  }
+
+  function buildAllCatalogs(pack, petLabels = { statuses: {}, buffs: {} }, unlockedPaths = null, regionRules = [], stageDefs = [], defaultSwitches = null, universalShopItemIds = []) {
+    const resolver = createNameResolver(pack, unlockedPaths);
+    const items = Array.isArray(pack.items) ? pack.items : [];
+    const monsters = Array.isArray(pack.monsters) ? pack.monsters : [];
+    const maps = Array.isArray(pack.maps) ? pack.maps : [];
+    const jobs = Array.isArray(pack.jobs) ? pack.jobs : [];
+    const skills = Array.isArray(pack.skills) ? pack.skills : [];
+    const shops = Array.isArray(pack.shops) ? pack.shops : [];
+    const homunculi = Array.isArray(pack.homunculi) ? pack.homunculi : [];
+    const pets = Array.isArray(pack.pets) ? pack.pets : [];
+    const produce = Array.isArray(pack.produce) ? pack.produce : [];
+    const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
+    const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
+    const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+
+    const itemById = new Map(items.map(it => [it.id, it]));
+    const mobById = new Map(monsters.map(m => [m.id, m]));
+
+    // 1. roCatalog & mapDrops & marketTowns & dropCatalog.maps
+    const roCatalog = [];
+    const mapDrops = {};
+    const marketTowns = {};
+    const dropCatalogMaps = [];
+
+    const sortedMaps = [...maps].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    for (const m of sortedMaps) {
+      const mDisplayName = resolver.mapName(m);
+      if (m.type === "town") {
+        marketTowns[m.id] = mDisplayName;
+        continue;
+      }
+      const monMap = new Map();
+      for (const sp of (m.spawns || [])) {
+        const mob = mobById.get(sp.monsterId);
+        if (!mob || monMap.has(mob.id)) continue;
+        monMap.set(mob.id, {
+          id: mob.id,
+          name: resolver.monsterName(mob),
+          kind: mob.boss === "mvp" ? "mvp" : mob.boss === "boss" ? "boss" : "normal",
+        });
+      }
+      for (const tm of (m.timed || [])) {
+        const mob = mobById.get(tm.monsterId);
+        if (!mob) continue;
+        const resp = [Math.round((tm.respawnMs || 0) / 1000), Math.round((tm.varianceMs || 0) / 1000)];
+        if (!monMap.has(mob.id)) {
+          monMap.set(mob.id, {
+            id: mob.id,
+            name: resolver.monsterName(mob),
+            kind: mob.boss === "mvp" ? "mvp" : mob.boss === "boss" ? "boss" : "normal",
+            respawn: resp,
+          });
+        } else {
+          const entry = monMap.get(mob.id);
+          if (!entry.respawn) entry.respawn = resp;
+          else {
+            entry.additionalRespawns = entry.additionalRespawns || [];
+            entry.additionalRespawns.push(resp);
+          }
+        }
+      }
+      const monList = [...monMap.values()];
+      roCatalog.push({
+        id: m.id,
+        name: mDisplayName,
+        monsters: monList,
+        region: resolver.regionName(regionOfMap(m.id, regionRules)),
+      });
+      dropCatalogMaps.push([m.id, mDisplayName, monList.map(x => x.id)]);
+
+      const cardRates = new Map();
+      const normRates = new Map();
+      for (const mobEntry of monList) {
+        const mob = mobById.get(mobEntry.id);
+        if (!mob) continue;
+        if (mob.card && mob.card.itemId) {
+          cardRates.set(mob.card.itemId, Math.max(cardRates.get(mob.card.itemId) || 0, mob.card.rate || 1));
+        }
+        for (const d of [...(mob.drops || []), ...(mob.mvpDrops || [])]) {
+          if (!d || !d.itemId) continue;
+          normRates.set(d.itemId, Math.max(normRates.get(d.itemId) || 0, d.rate || 0));
+        }
+      }
+      const cards = [...cardRates.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id, r]) => [id, r, 1]);
+      const norms = [...normRates.entries()].filter(([id]) => !cardRates.has(id)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([id, r]) => [id, r, 0]);
+      mapDrops[m.id] = [...cards, ...norms];
+    }
+
+    // 2. monsterLabels & monsterMeta & monsterDetails & dropCatalog.monsters
+    const monsterLabels = {};
+    const monsterMeta = {};
+    const monsterDetails = {};
+    const dropCatalogMonsters = {};
+    for (const mob of monsters) {
+      const name = resolver.monsterName(mob);
+      const idStr = String(mob.id);
+      const lv = Number(mob.lv) || 1;
+      const st = mob.stats && typeof mob.stats === "object" ? mob.stats : {};
+      const str = Number(st.str) || 0;
+      const agi = Number(st.agi) || 0;
+      const vit = Number(st.vit) || 0;
+      const intl = Number(st.int) || 0;
+      const dex = Number(st.dex) || 0;
+      const luk = Number(st.luk) || 0;
+      const atkMin = Array.isArray(mob.atk) ? (Number(mob.atk[0]) || 0) : 0;
+      const atkMax = Array.isArray(mob.atk) ? (Number(mob.atk[1]) || atkMin) : atkMin;
+      monsterLabels[idStr] = name;
+      monsterMeta[idStr] = [name, lv, mob.behavior === "aggressive" ? 1 : 0, mob.boss || ""];
+      monsterDetails[idStr] = [
+        Number(mob.hp) || 0,
+        atkMin,
+        atkMax,
+        Number(mob.def) || 0,
+        Number(mob.mdef) || 0,
+        Number(mob.elementLv) || 1,
+        Number(mob.baseExp) || 0,
+        Number(mob.jobExp) || 0,
+        mob.mvpExp != null ? Number(mob.mvpExp) : 0,
+        lv + dex,
+        lv + agi,
+        Number(mob.range) || 1,
+        Number(mob.attackDelay) || 0,
+        Number(mob.walkSpeed) || 0,
+        mob.stationary ? 1 : 0,
+        [str, agi, vit, intl, dex, luk],
+      ];
+      const bossCode = mob.boss === "mvp" ? 2 : mob.boss === "boss" ? 1 : 0;
+      const aggro = mob.behavior === "aggressive" ? 1 : 0;
+      const drops = [];
+      for (const d of (mob.drops || [])) drops.push([d.itemId, d.rate || 0, 0]);
+      if (mob.card && mob.card.itemId) drops.push([mob.card.itemId, mob.card.rate || 1, 1]);
+      for (const d of (mob.mvpDrops || [])) drops.push([d.itemId, d.rate || 0, 2]);
+      dropCatalogMonsters[idStr] = [
+        name, lv, bossCode, aggro,
+        mob.element || "neutral", mob.race || "formless", mob.size || "medium",
+        drops,
+      ];
+    }
+
+    // 3. skillLabels & skillDetails
+    const skillLabels = {};
+    const skillDetails = {};
+    for (const s of skills) {
+      skillLabels[s.id] = resolver.skillName(s);
+      const statusKind = String(s.status?.kind || "ready");
+      const detail = {
+        descs: Array.isArray(s.descs) ? s.descs.map((d) => String(d || "")) : [],
+      };
+      if (statusKind !== "ready") {
+        detail.status = statusKind;
+        if (s.status?.reason) detail.reason = String(s.status.reason);
+      }
+      skillDetails[s.id] = detail;
+    }
+
+    // 4. itemLabels, itemDetails, dropCatalog.items, equipReq, marketSlots, marketWeights, mailItems, toolsCatalog
+    const itemLabels = [];
+    const itemDetails = {};
+    const dropCatalogItems = {};
+    const logItems = {};
+    const marketSlots = {};
+    const marketWeights = {};
+    const mailNoTradeIds = [];
+    const mailNonStackableIds = [];
+    const mailCategories = {};
+    const mailNames = {};
+
+    const jobSetIndexByKey = new Map();
+    const jobSets = [];
+    const equipReqItems = {};
+
+    const toolWeapon = {};
+    const toolArmor = {};
+    const toolWeaponIds = [];
+    const toolWeights = {};
+    const toolUnsellableIds = [];
+
+    for (const it of items) {
+      const idStr = String(it.id);
+      const displayName = resolver.itemName(it);
+      const tag = classifyItemTag(it);
+      itemLabels.push([it.id, displayName, tag]);
+      logItems[idStr] = displayName;
+      dropCatalogItems[idStr] = [displayName, it.category || "etc", it.sell || 0, it.weight || 0, Number(it.cardSlots) || 0];
+      const itemDet = {};
+      if (it.desc) itemDet.desc = String(it.desc);
+      if (it.atk) itemDet.atk = Number(it.atk);
+      if (it.def !== undefined && it.def !== null) itemDet.def = Number(it.def);
+      if (it.weaponLevel) itemDet.wLv = Number(it.weaponLevel);
+      if (Array.isArray(it.slots) && it.slots.length) itemDet.slots = it.slots.map(String);
+      if (it.slotType) itemDet.slotType = String(it.slotType);
+      if (it.element) itemDet.ele = String(it.element);
+      if (it.buy) itemDet.buy = Number(it.buy);
+      if (it.noSell) itemDet.noSell = 1;
+      if (it.noTrade) itemDet.noTrade = 1;
+      if (it.refineable) itemDet.refineable = 1;
+      if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
+
+      const w = Number(it.weight) || 0;
+      marketWeights[idStr] = w;
+      toolWeights[idStr] = w;
+      mailCategories[idStr] = it.category || "etc";
+      mailNames[idStr] = displayName;
+      if (it.noTrade) mailNoTradeIds.push(it.id);
+      if (it.category === "equipment" || it.stackable === false) mailNonStackableIds.push(it.id);
+      if (it.noSell || it.sell === 0) toolUnsellableIds.push(it.id);
+
+      if (it.category === "equipment") {
+        if (typeof it.cardSlots === "number") {
+          marketSlots[idStr] = it.cardSlots;
+        }
+        let jobIdx = -1;
+        if (Array.isArray(it.jobs)) {
+          const sorted = [...it.jobs].sort();
+          const key = sorted.join(",");
+          if (!jobSetIndexByKey.has(key)) {
+            jobSetIndexByKey.set(key, jobSets.length);
+            jobSets.push(sorted);
+          }
+          jobIdx = jobSetIndexByKey.get(key);
+        }
+        const eqLv = Number(it.equipLevel) || 0;
+        equipReqItems[idStr] = it.weaponType ? [eqLv, jobIdx, it.weaponType] : [eqLv, jobIdx];
+
+        if (it.refineable) {
+          const isWeapon = Array.isArray(it.slots) && it.slots.includes("weapon") && Number(it.weaponLevel) > 0;
+          if (isWeapon) {
+            toolWeapon[idStr] = [displayName, Number(it.weaponLevel), eqLv, Array.isArray(it.jobs) ? it.jobs : "all"];
+            toolWeaponIds.push(it.id);
+          } else {
+            toolArmor[idStr] = [displayName, "armor", eqLv, Array.isArray(it.jobs) ? it.jobs : "all"];
+          }
+        }
+      }
+    }
+    toolWeaponIds.sort((a, b) => a - b);
+
+    // 5. Refine steps, metalShop, arrowShops
+    const toolSteps = {};
+    if (refine.weapon && typeof refine.weapon === "object") {
+      for (const [lv, list] of Object.entries(refine.weapon)) {
+        if (!Array.isArray(list)) continue;
+        toolSteps[lv] = list.map(step => [
+          step.material,
+          resolver.itemNameById(step.material, step.materialName || String(step.material)),
+          step.rate,
+          step.price,
+        ]);
+      }
+    }
+    if (Array.isArray(refine.armor)) {
+      toolSteps.armor = refine.armor.map(step => [
+        step.material,
+        resolver.itemNameById(step.material, step.materialName || String(step.material)),
+        step.rate,
+        step.price,
+      ]);
+    }
+
+    let metalShop = null;
+    const arrowGeneral = {};
+    const arrowTowns = {};
+    for (const sh of shops) {
+      const shItems = Array.isArray(sh.items) ? sh.items : [];
+      const has1010 = shItems.find(x => x.itemId === 1010);
+      const has1011 = shItems.find(x => x.itemId === 1011);
+      if (!metalShop && has1010 && has1011) {
+        metalShop = {
+          town: sh.town,
+          shop: sh.id,
+          name: sh.name,
+          prices: { "1010": has1010.price, "1011": has1011.price },
+        };
+      }
+      for (const entry of shItems) {
+        const it = itemById.get(entry.itemId);
+        if (!it || it.category !== "ammo") continue;
+        const name = resolver.itemName(it);
+        if (entry.itemId === 1750 || entry.itemId === 1751) {
+          if (!arrowGeneral[String(entry.itemId)]) {
+            arrowGeneral[String(entry.itemId)] = { name, price: entry.price };
+          }
+        } else if (sh.town) {
+          arrowTowns[sh.town] = arrowTowns[sh.town] || {};
+          if (!arrowTowns[sh.town][String(entry.itemId)]) {
+            arrowTowns[sh.town][String(entry.itemId)] = { shop: sh.id, name, price: entry.price };
+          }
+        }
+      }
+    }
+
+    // 6. logEventLabels (skills, statuses, buffs, items)
+    const logStatuses = {};
+    for (const [k, raw] of Object.entries(petLabels?.statuses || {})) {
+      logStatuses[k] = resolver.statusName(k, raw);
+    }
+    const logBuffs = {};
+    for (const [k, raw] of Object.entries(petLabels?.buffs || {})) {
+      logBuffs[k] = resolver.buffName(k, raw);
+    }
+    for (const s of skills) {
+      if (s.kind === "self" || s.kind === "support" || s.kind === "song" || s.kind === "ensemble" || s.kind === "buff") {
+        logBuffs[s.id] = resolver.skillName(s);
+      }
+    }
+
+    // 7. jobLabels, skillTrees, homunLabels, worldMeta
+    const jobLabels = {};
+    const skillTrees = {};
+    for (const j of jobs) {
+      if (!j || !j.id) continue;
+      const jid = String(j.id);
+      const jName = resolver.jobName(j);
+      jobLabels[jid] = jName;
+      skillTrees[jid] = {
+        id: jid,
+        name: jName,
+        from: j.jobChange?.from ? String(j.jobChange.from) : null,
+        maxJobLv: Number(j.maxJobLv) || 50,
+        minChangeJobLv: j.jobChange?.minJobLv != null ? Number(j.jobChange.minJobLv) : null,
+        entries: (Array.isArray(j.skillTree) ? j.skillTree : []).map((e) => {
+          const out = { id: String(e.id), maxLv: Number(e.maxLv) || 1 };
+          if (e.requires && typeof e.requires === "object" && Object.keys(e.requires).length) {
+            const req = {};
+            for (const [rk, rv] of Object.entries(e.requires)) {
+              const lv = Number(rv);
+              if (rk && Number.isFinite(lv) && lv > 0) req[String(rk)] = lv;
+            }
+            if (Object.keys(req).length) out.requires = req;
+          }
+          if (e.questJobLv != null && Number.isFinite(Number(e.questJobLv))) {
+            out.questJobLv = Number(e.questJobLv);
+          }
+          if (e.minJobLv != null && Number.isFinite(Number(e.minJobLv))) {
+            out.minJobLv = Number(e.minJobLv);
+          }
+          if (Array.isArray(e.questOneOf) && e.questOneOf.length) {
+            out.questOneOf = e.questOneOf.map(String);
+          }
+          return out;
+        }),
+      };
+    }
+
+    const HOMUN_PREFIX_BY_KEY = {
+      lif: "HLIF",
+      amistr: "HAMI",
+      filir: "HFLI",
+      vanilmirth: "HVAN",
+    };
+    const homunLabels = {};
+    for (const h of homunculi) {
+      if (!h || h.id == null) continue;
+      const disp = resolver.homunName(h);
+      homunLabels[String(h.id)] = disp;
+      const pref = HOMUN_PREFIX_BY_KEY[String(h.key || "").toLowerCase()];
+      if (pref && !homunLabels[pref]) homunLabels[pref] = disp;
+    }
+
+    // 7b. petCatalog (mob -> food, shopBuyable, shopPrice, hunger params)
+    const shopMinPriceByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !Array.isArray(sh.items)) continue;
+      for (const entry of sh.items) {
+        if (!entry || !entry.itemId) continue;
+        const iid = Number(entry.itemId);
+        const price = Number(entry.price);
+        if (!Number.isInteger(iid) || iid <= 0 || !Number.isFinite(price)) continue;
+        const prev = shopMinPriceByItem.get(iid);
+        if (prev == null || price < prev) shopMinPriceByItem.set(iid, price);
+      }
+    }
+    const universalShopSet = new Set(
+      (Array.isArray(universalShopItemIds) ? universalShopItemIds : [])
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0)
+    );
+    const petCatalog = {};
+    for (const pt of pets) {
+      if (!pt || pt.mob == null || !pt.food) continue;
+      const mobId = Number(pt.mob);
+      const foodId = Number(pt.food);
+      if (!Number.isInteger(mobId) || !Number.isInteger(foodId) || foodId <= 0) continue;
+      const mobRec = mobById.get(mobId);
+      const foodItem = itemById.get(foodId);
+      const inShop = shopMinPriceByItem.has(foodId);
+      const inUniversal = universalShopSet.has(foodId);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(foodId)
+        : (inUniversal && Number.isFinite(Number(foodItem?.buy)) ? Number(foodItem.buy) : null);
+      petCatalog[String(mobId)] = {
+        mob: mobId,
+        name: mobRec ? resolver.monsterName(mobRec) : String(pt.name || `#${mobId}`),
+        egg: Number(pt.egg) || 0,
+        foodId,
+        foodName: foodItem ? resolver.itemName(foodItem) : `#${foodId}`,
+        shopBuyable,
+        shopPrice,
+        fullness: Number(pt.fullness) || 0,
+        hungryDelayMs: Number(pt.hungryDelayMs) || 60000,
+        hungerIncrease: Number(pt.hungerIncrease) || 20,
+      };
+    }
+
+    // 7c. itemSupplyMeta (per-item potion uses & shop buyability for backpack quick config)
+    const itemSupplyMeta = {};
+    for (const it of items) {
+      if (!it || !Number.isInteger(Number(it.id)) || Number(it.id) <= 0) continue;
+      const iid = Number(it.id);
+      const cat = String(it.category || "etc");
+      if (cat === "equipment") continue;
+      const uses = [];
+      if (cat === "consumable" && it.effect && typeof it.effect === "object") {
+        if (it.effect.healHp || it.effect.healHpPercent || it.effect.castSkill?.skill === "AL_HEAL") uses.push("hp");
+        if (it.effect.healSp || it.effect.healSpPercent) uses.push("sp");
+        if (it.effect.buff) uses.push("buff");
+      }
+      const inShop = shopMinPriceByItem.has(iid);
+      const inUniversal = universalShopSet.has(iid);
+      const shopBuyable = inShop || inUniversal;
+      const shopPrice = inShop
+        ? shopMinPriceByItem.get(iid)
+        : (inUniversal && Number.isFinite(Number(it.buy)) ? Number(it.buy) : null);
+      itemSupplyMeta[String(iid)] = {
+        n: resolver.itemName(it),
+        c: cat,
+        ...(uses.length ? { u: uses } : {}),
+        ...(shopBuyable ? { s: 1 } : {}),
+        ...(shopPrice != null ? { p: shopPrice } : {}),
+      };
+    }
+
+    // 7d. craftCatalog (ALL produce recipes: Alchemist, Blacksmith, Priest, Assassin, Sage + Archer arrows + tools + shops)
+    //     plus pharmacyCatalog slice preserved for backwards compatibility.
+    const MEDICINE_BOWL_ID = 7134;
+    const EXTRA_CRAFT_IDS = [MEDICINE_BOWL_ID, 986, 987, 988, 989, 994, 995, 996, 997, 1000];
+    const skillById = new Map(skills.map((s) => [s.id, s]));
+    const craftReferencedIds = new Set(EXTRA_CRAFT_IDS);
+    const produceTools = [];
+    for (const it of items) {
+      if (it && it.produceTool != null && Number.isFinite(Number(it.produceTool))) {
+        const tid = Number(it.id);
+        craftReferencedIds.add(tid);
+        produceTools.push({
+          id: tid,
+          lv: Number(it.produceTool),
+          n: resolver.itemName(it),
+          w: Number(it.weight) || 0,
+        });
+      }
+    }
+    produceTools.sort((a, b) => a.lv - b.lv || a.id - b.id);
+
+    const quiverArrowsSet = new Set();
+    for (const it of items) {
+      if (
+        it
+        && it.category === "consumable"
+        && it.effect?.bundle
+        && Number(it.effect.bundle.qty) === 500
+      ) {
+        const target = itemById.get(Number(it.effect.bundle.itemId));
+        if (target && target.category === "ammo") {
+          quiverArrowsSet.add(Number(target.id));
+        }
+      }
+    }
+
+    const produceRecipes = [];
+    const pharmacyRecipes = [];
+    for (const r of produce) {
+      if (!r || !r.skill || !Number.isInteger(Number(r.item)) || Number(r.item) <= 0) continue;
+      const prodId = Number(r.item);
+      const prodItem = itemById.get(prodId);
+      const skId = String(r.skill);
+      const skRec = skillById.get(skId);
+      const spArr = Array.isArray(skRec?.sp) ? skRec.sp.map((x) => Math.max(0, Number(x) || 0)) : [];
+      const mats = (Array.isArray(r.mats) ? r.mats : [])
+        .map((m) => ({
+          item: Number(m?.item),
+          qty: Math.max(0, Math.floor(Number(m?.qty) || 0)),
+        }))
+        .filter((m) => Number.isInteger(m.item) && m.item > 0);
+      craftReferencedIds.add(prodId);
+      for (const m of mats) craftReferencedIds.add(m.item);
+      const entry = {
+        item: prodId,
+        name: prodItem ? resolver.itemName(prodItem) : `#${prodId}`,
+        skill: skId,
+        skillName: skRec ? resolver.skillName(skRec) : (skillLabels[skId] || skId),
+        skillLv: Math.max(1, Math.floor(Number(r.skillLv) || 1)),
+        itemLv: Math.max(0, Math.floor(Number(r.itemLv) || 0)),
+        sp: spArr,
+        weight: Number(prodItem?.weight) || 0,
+        category: String(prodItem?.category || "etc"),
+        mats,
+      };
+      produceRecipes.push(entry);
+      if (skId === "AM_PHARMACY") {
+        pharmacyRecipes.push({
+          item: entry.item,
+          name: entry.name,
+          skillLv: entry.skillLv,
+          weight: entry.weight,
+          mats: entry.mats,
+        });
+      }
+    }
+    produceRecipes.sort((a, b) => a.skill.localeCompare(b.skill) || a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+    pharmacyRecipes.sort((a, b) => a.skillLv - b.skillLv || a.name.localeCompare(b.name, "zh-Hant") || a.item - b.item);
+
+    const arrowRecipes = [];
+    for (const a of arrows) {
+      const srcId = Number(a?.source);
+      if (!Number.isInteger(srcId) || srcId <= 0 || !Array.isArray(a?.make) || !a.make.length) continue;
+      const srcItem = itemById.get(srcId);
+      craftReferencedIds.add(srcId);
+      const make = [];
+      for (const mk of a.make) {
+        const aid = Number(mk?.itemId);
+        const aq = Math.max(1, Math.floor(Number(mk?.qty) || 0));
+        if (!Number.isInteger(aid) || aid <= 0) continue;
+        craftReferencedIds.add(aid);
+        const ait = itemById.get(aid);
+        make.push({
+          itemId: aid,
+          name: ait ? resolver.itemName(ait) : `#${aid}`,
+          qty: aq,
+          sell: Number(ait?.sell) || 0,
+          noSell: Boolean(ait?.noSell),
+          quiverable: quiverArrowsSet.has(aid),
+        });
+      }
+      if (make.length) {
+        arrowRecipes.push({
+          source: srcId,
+          sourceName: srcItem ? resolver.itemName(srcItem) : `#${srcId}`,
+          make,
+        });
+      }
+    }
+    arrowRecipes.sort((a, b) => a.sourceName.localeCompare(b.sourceName, "zh-Hant") || a.source - b.source);
+
+    const craftItems = {};
+    const craftShops = {};
+    const townShopsByItem = new Map();
+    for (const sh of shops) {
+      if (!sh || !sh.town || !Array.isArray(sh.items)) continue;
+      const townId = String(sh.town);
+      const townName = marketTowns[townId] || townId;
+      for (const entry of sh.items) {
+        const iid = Number(entry?.itemId);
+        const price = Number(entry?.price);
+        if (!craftReferencedIds.has(iid) || !Number.isFinite(price)) continue;
+        if (!townShopsByItem.has(iid)) townShopsByItem.set(iid, []);
+        const list = townShopsByItem.get(iid);
+        if (!list.some((x) => x.town === townId && x.shop === sh.id)) {
+          list.push({
+            town: townId,
+            townName,
+            shop: String(sh.id),
+            name: String(sh.name || sh.id),
+            price,
+            noDiscount: Boolean(sh.noDiscount),
+          });
+        }
+      }
+    }
+    for (const iid of craftReferencedIds) {
+      const it = itemById.get(iid);
+      const key = String(iid);
+      craftItems[key] = {
+        n: it ? resolver.itemName(it) : `#${iid}`,
+        w: Number(it?.weight) || 0,
+        buy: Number.isFinite(Number(it?.buy)) ? Number(it.buy) : 0,
+        sell: Number.isFinite(Number(it?.sell)) ? Number(it.sell) : 0,
+        ...(it?.noSell ? { noSell: 1 } : {}),
+        ...(it?.category ? { c: String(it.category) } : {}),
+      };
+      const isGeneral = universalShopSet.has(iid);
+      const tShops = townShopsByItem.get(iid) || [];
+      if (isGeneral || tShops.length) {
+        craftShops[key] = {
+          general: isGeneral,
+          generalPrice: isGeneral && Number.isFinite(Number(it?.buy)) ? Number(it.buy) : null,
+          townShops: tShops,
+        };
+      }
+    }
+
+    const craftCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      produceTools,
+      quiverArrows: [...quiverArrowsSet],
+      produceRecipes,
+      arrowRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+    const pharmacyCatalog = {
+      toolId: MEDICINE_BOWL_ID,
+      recipes: pharmacyRecipes,
+      items: craftItems,
+      shops: craftShops,
+      towns: marketTowns,
+    };
+
+    const worldStages = (Array.isArray(stageDefs) ? stageDefs : []).map(s => ({
+      stage: s.stage,
+      ep: s.ep || "",
+      title: resolver.stageTitle(s.title),
+      mapsPattern: s.mapsPattern || "",
+      ...(s.mapsFlags ? { mapsFlags: s.mapsFlags } : {}),
+    }));
+    const worldRegionRules = (Array.isArray(regionRules) ? regionRules : []).map(([rawName, re]) => [
+      resolver.regionName(rawName),
+      re instanceof RegExp ? re.source : String(re || ""),
+      hashMask(`region/${rawName}`),
+    ]);
+    const hashedMapRegions = {};
+    if (defaultSwitches?.mapRegions && typeof defaultSwitches.mapRegions === "object") {
+      for (const [k, v] of Object.entries(defaultSwitches.mapRegions)) {
+        hashedMapRegions[hashMask(`region/${k}`)] = Boolean(v);
+      }
+    }
+    const worldMeta = {
+      stages: worldStages,
+      regionRules: worldRegionRules,
+      defaultSwitches: defaultSwitches
+        ? { stage: defaultSwitches.stage, mapRegionsHashed: hashedMapRegions }
+        : null,
+    };
+
+    return {
+      meta: resolver.stats,
+      roCatalog,
+      mapDrops,
+      monsterLabels,
+      monsterMeta,
+      monsterDetails,
+      skillLabels,
+      skillDetails,
+      skillTrees,
+      jobLabels,
+      homunLabels,
+      petCatalog,
+      itemSupplyMeta,
+      pharmacyCatalog,
+      craftCatalog,
+      worldMeta,
+      itemLabels,
+      itemDetails,
+      logEventLabels: {
+        skills: skillLabels,
+        statuses: logStatuses,
+        buffs: logBuffs,
+        items: logItems,
+      },
+      dropCatalog: {
+        v: 1,
+        maps: dropCatalogMaps,
+        monsters: dropCatalogMonsters,
+        items: dropCatalogItems,
+      },
+      equipReq: {
+        jobSets,
+        items: equipReqItems,
+      },
+      toolsCatalog: {
+        weapon: toolWeapon,
+        steps: toolSteps,
+        armor: toolArmor,
+        refineTowns: Object.keys(refineServices),
+        weaponIds: toolWeaponIds,
+        weights: toolWeights,
+        metalShop,
+        unsellableIds: toolUnsellableIds,
+        arrowShops: { general: arrowGeneral, towns: arrowTowns },
+      },
+      mailItems: {
+        noTradeIds: mailNoTradeIds,
+        nonStackableIds: mailNonStackableIds,
+        categories: mailCategories,
+        names: mailNames,
+      },
+      marketSlots,
+      marketTowns,
+      marketWeights,
+    };
+  }
+
+  // v1.25.0 stored slot counts only in the market slice.
+  function restoreDropSlots(items, marketSlots) {
+    for (const [id, slots] of Object.entries(marketSlots || {})) {
+      const row = items?.[id];
+      if (Array.isArray(row) && row[4] == null) row[4] = Number(slots) || 0;
+    }
+  }
+
+  const api = {
+    restoreDropSlots,
+    hashMask,
+    parseRegionRulesFromGameplay,
+    parseContentStagesFromGameplay,
+    parseWorldSwitchesFromGameplay,
+    parseUniversalShopItemIdsFromGameplay,
+    regionOfMap,
+    parseJsLiteral,
+    parsePackAsset,
+    parseWatchManifestFromIndex,
+    parsePetStatusAndBuffLabels,
+    extractAssetFilenamesFromIndex,
+    createNameResolver,
+    buildAllCatalogs,
+  };
+
+  globalThis.CatalogCache = api;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+})();
+
+
+      // [Module 2/2] console-location-enhancer.js
+(function (root) {
+  const BLUE_GEMSTONE_ID = 717;
+  const BLUE_GEMSTONE_PRICE = 600;
+  const WARP_FEE_TOWN = 1000;
+  const WARP_FEE_FREE_MAX_LV = 50;
+  const WARP_FEE_FREE_MAP_LV = 30;
+  const WARP_PORTAL_SKILL = "AL_WARP";
+  const RETRYABLE_CODES = new Set(["BUSY_CATCHING_UP", "SERVER_BUSY", "RATE_LIMITED", "REVISION_CONFLICT"]);
+  const MAP_THUMB_PATH_RE = /^client\/(?:map\/[^/]+\.png|backdrop\/map\/[^/]+\.jpg|monster\/\d+\.png|item\/\d+\.png)$/;
+
+  const ELEMENTS_ORDER = ["neutral", "water", "earth", "fire", "wind", "poison", "holy", "dark", "ghost", "undead"];
+  const ELEMENT_NAMES = {
+    neutral: "無", water: "水", earth: "地", fire: "火", wind: "風",
+    poison: "毒", holy: "聖", dark: "暗", ghost: "念", undead: "不死",
+  };
+  const RACE_NAMES = {
+    formless: "無形", undead: "不死", brute: "動物", plant: "植物", insect: "昆蟲",
+    fish: "魚貝", demon: "惡魔", demihuman: "人形", angel: "天使", dragon: "龍族",
+  };
+  const SIZE_NAMES = { small: "小型", medium: "中型", large: "大型" };
+  const CATEGORY_NAMES = {
+    consumable: "消耗品", equipment: "裝備", ammo: "箭矢", card: "卡片", material: "材料", etc: "其他",
+  };
+  const EQUIP_SLOT_NAMES = {
+    weapon: "武器", shield: "盾牌", armor: "鎧甲", garment: "披肩", shoes: "鞋子",
+    headTop: "頭上", headMid: "頭中", headLow: "頭下", accessory1: "飾品", accessory2: "飾品",
+  };
+  const CARD_SLOT_NAMES = {
+    weapon: "武器", armor: "鎧甲", shield: "盾牌", garment: "披肩", shoes: "鞋子",
+    headgear: "頭飾", accessory: "飾品", any: "任意裝備",
+  };
+  const WEAPON_NAMES = {
+    fist: "空手", dagger: "短劍", "1hSword": "單手劍", "2hSword": "雙手劍",
+    "1hSpear": "單手矛", "2hSpear": "雙手矛", "1hAxe": "單手斧", "2hAxe": "雙手斧",
+    mace: "鈍器", "2hMace": "雙手鈍器", staff: "手杖", "2hStaff": "雙手杖",
+    bow: "弓", knuckle: "拳套", instrument: "樂器", whip: "鞭子", book: "書", katar: "拳刃",
+  };
+  // Pre-Renewal attribute table: [defLv - 1][atkIdx][defIdx]
+  const ATTRIBUTE_TABLE = [
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 25, 100],
+      [100, 25, 100, 150, 50, 100, 75, 100, 100, 100],
+      [100, 100, 100, 50, 150, 100, 75, 100, 100, 100],
+      [100, 50, 150, 25, 100, 100, 75, 100, 100, 125],
+      [100, 175, 50, 100, 25, 100, 75, 100, 100, 100],
+      [100, 100, 125, 125, 125, 0, 75, 50, 100, -25],
+      [100, 100, 100, 100, 100, 100, 0, 125, 100, 150],
+      [100, 100, 100, 100, 100, 50, 125, 0, 100, -25],
+      [25, 100, 100, 100, 100, 100, 75, 75, 125, 100],
+      [100, 100, 100, 100, 100, 50, 100, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 25, 100],
+      [100, 0, 100, 175, 25, 100, 50, 75, 100, 100],
+      [100, 100, 50, 25, 175, 100, 50, 75, 100, 100],
+      [100, 25, 175, 0, 100, 100, 50, 75, 100, 150],
+      [100, 175, 25, 100, 0, 100, 50, 75, 100, 100],
+      [100, 75, 125, 125, 125, 0, 50, 25, 75, -50],
+      [100, 100, 100, 100, 100, 100, -25, 150, 100, 175],
+      [100, 100, 100, 100, 100, 25, 150, -25, 100, -50],
+      [0, 75, 75, 75, 75, 75, 50, 50, 150, 125],
+      [100, 75, 75, 75, 75, 25, 125, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 0, 100],
+      [100, -25, 100, 200, 0, 100, 25, 50, 100, 125],
+      [100, 100, 0, 0, 200, 100, 25, 50, 100, 75],
+      [100, 0, 200, -25, 100, 100, 25, 50, 100, 175],
+      [100, 200, 0, 100, -25, 100, 25, 50, 100, 100],
+      [100, 50, 100, 100, 100, 0, 25, 0, 50, -75],
+      [100, 100, 100, 100, 100, 125, -50, 175, 100, 200],
+      [100, 100, 100, 100, 100, 0, 175, -50, 100, -75],
+      [0, 50, 50, 50, 50, 50, 25, 25, 175, 150],
+      [100, 50, 50, 50, 50, 0, 150, 0, 100, 0],
+    ],
+    [
+      [100, 100, 100, 100, 100, 100, 100, 100, 0, 100],
+      [100, -50, 100, 200, 0, 75, 0, 25, 100, 150],
+      [100, 100, -25, 0, 200, 75, 0, 25, 100, 50],
+      [100, 0, 200, -50, 100, 75, 0, 25, 100, 200],
+      [100, 200, 0, 100, -50, 75, 0, 25, 100, 100],
+      [100, 25, 75, 75, 75, 0, 0, -25, 25, -100],
+      [100, 75, 75, 75, 75, 125, -100, 200, 100, 200],
+      [100, 75, 75, 75, 75, -25, 200, -100, 100, -100],
+      [0, 25, 25, 25, 25, 25, 0, 0, 200, 175],
+      [100, 25, 25, 25, 25, -25, 175, 0, 100, 0],
+    ],
+  ];
+
+  function classifyRotationStatus(rawStatus) {
+    const raw = String(rawStatus || "").trim();
+    if (!raw) return { pillText: "", bannerText: "", isWarn: false };
+    const lead = raw.split("，下一張")[0].trim();
+    const shortLead = lead.replace(/^這張還剩\s*/, "剩 ").trim();
+    if (!shortLead) return { pillText: "", bannerText: "", isWarn: false };
+    const isWarn = shortLead.includes("暫停");
+    if (shortLead.length > 9 || /隊長|跟隨|輪替/.test(shortLead)) {
+      return { pillText: "", bannerText: shortLead, isWarn };
+    }
+    return { pillText: shortLead, bannerText: "", isWarn };
+  }
+
+  function formatDropRate(rate) {
+    const pct = (Number(rate) || 0) / 100;
+    if (pct <= 0) return "0%";
+    return `${+pct.toFixed(2)}%`;
+  }
+
+  function formatRespawnDuration(sec, varSec = 0) {
+    const fmt = (s) => {
+      if (s >= 3600) return `${+(s / 3600).toFixed(2)} 小時`;
+      if (s >= 60) return `${+(s / 60).toFixed(1)} 分`;
+      return `${s} 秒`;
+    };
+    const base = Math.max(0, Number(sec) || 0);
+    const v = Math.max(0, Number(varSec) || 0);
+    if (!base) return "";
+    return v > 0 ? `${fmt(base)}～${fmt(base + v)}` : fmt(base);
+  }
+
+  function getElementModifiers(defElement, defLv = 1) {
+    const defIdx = ELEMENTS_ORDER.indexOf(String(defElement || "neutral"));
+    if (defIdx < 0) return [];
+    const lv = Math.min(4, Math.max(1, Number(defLv) || 1));
+    const table = ATTRIBUTE_TABLE[lv - 1];
+    return ELEMENTS_ORDER.map((atk, i) => ({
+      element: atk,
+      label: ELEMENT_NAMES[atk] || atk,
+      pct: table[i][defIdx],
+    }));
+  }
+
+  function buildMonsterDetailModel(monId, catalogs = {}) {
+    const id = Number(monId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const idStr = String(id);
+    const dropMob = catalogs.dropCatalog?.monsters?.[idStr] || null;
+    const meta = catalogs.monsterMeta?.[idStr] || null;
+    const det = catalogs.monsterDetails?.[idStr] || null;
+    if (!dropMob && !meta && !det) return null;
+
+    const itemById = new Map();
+    if (catalogs.dropCatalog?.items) {
+      for (const [iid, row] of Object.entries(catalogs.dropCatalog.items)) {
+        if (Array.isArray(row)) itemById.set(Number(iid), String(row[0] || `#${iid}`));
+      }
+    }
+    if (Array.isArray(catalogs.itemLabels)) {
+      for (const row of catalogs.itemLabels) {
+        if (Array.isArray(row) && row.length >= 2 && !itemById.has(Number(row[0]))) {
+          itemById.set(Number(row[0]), String(row[1] || `#${row[0]}`));
+        }
+      }
+    }
+
+    const name = String(dropMob?.[0] || meta?.[0] || `#${id}`);
+    const lv = Number(dropMob?.[1] ?? meta?.[1] ?? 1);
+    const bossCode = dropMob ? Number(dropMob[2] || 0) : (meta?.[3] === "mvp" ? 2 : meta?.[3] === "boss" ? 1 : 0);
+    const kind = bossCode === 2 ? "mvp" : bossCode === 1 ? "boss" : "normal";
+    const aggro = Boolean(dropMob ? dropMob[3] : meta?.[2]);
+    const element = String(dropMob?.[4] || "neutral");
+    const race = String(dropMob?.[5] || "formless");
+    const size = String(dropMob?.[6] || "medium");
+    const elementLv = Number(det?.[5] || 1);
+
+    const rawDrops = Array.isArray(dropMob?.[7]) ? dropMob[7] : [];
+    const drops = [];
+    const mvpDrops = [];
+    for (const d of rawDrops) {
+      if (!Array.isArray(d) || !d[0]) continue;
+      const itemId = Number(d[0]);
+      const rate = Number(d[1] || 0);
+      const dKind = Number(d[2] || 0); // 0=normal, 1=card, 2=mvp
+      const entry = {
+        id: itemId,
+        name: itemById.get(itemId) || `#${itemId}`,
+        rate,
+        rateText: formatDropRate(rate),
+        isCard: dKind === 1,
+        isMvpDrop: dKind === 2,
+      };
+      if (dKind === 2) mvpDrops.push(entry);
+      else drops.push(entry);
+    }
+    drops.sort((a, b) => (b.isCard ? 1 : 0) - (a.isCard ? 1 : 0) || b.rate - a.rate || a.id - b.id);
+
+    const maps = [];
+    const rawMaps = Array.isArray(catalogs.roCatalog) ? catalogs.roCatalog : (Array.isArray(catalogs.roCatalog?.maps) ? catalogs.roCatalog.maps : []);
+    for (const m of rawMaps) {
+      const hit = (Array.isArray(m?.monsters) ? m.monsters : []).find((x) => Number(x?.id) === id);
+      if (!hit) continue;
+      const respawnText = Array.isArray(hit.respawn) ? formatRespawnDuration(hit.respawn[0], hit.respawn[1]) : "";
+      maps.push({
+        id: String(m.id || ""),
+        name: String(m.name || m.id || ""),
+        region: String(m.region || ""),
+        respawnText,
+      });
+    }
+
+    return {
+      id,
+      name,
+      lv,
+      kind,
+      aggro,
+      stationary: Boolean(det?.[14]),
+      element,
+      elementLabel: ELEMENT_NAMES[element] || element,
+      elementLv,
+      race,
+      raceLabel: RACE_NAMES[race] || race,
+      size,
+      sizeLabel: SIZE_NAMES[size] || size,
+      hp: det ? Number(det[0] || 0) : null,
+      atkMin: det ? Number(det[1] || 0) : null,
+      atkMax: det ? Number(det[2] || 0) : null,
+      def: det ? Number(det[3] || 0) : null,
+      mdef: det ? Number(det[4] || 0) : null,
+      baseExp: det ? Number(det[6] || 0) : null,
+      jobExp: det ? Number(det[7] || 0) : null,
+      mvpExp: det ? Number(det[8] || 0) : 0,
+      hit: det ? Number(det[9] || 0) : null,
+      flee: det ? Number(det[10] || 0) : null,
+      range: det ? Number(det[11] || 1) : null,
+      attackDelay: det ? Number(det[12] || 0) : null,
+      walkSpeed: det ? Number(det[13] || 0) : null,
+      stats: Array.isArray(det?.[15]) ? det[15] : null,
+      elementMods: getElementModifiers(element, elementLv),
+      drops,
+      mvpDrops,
+      maps,
+    };
+  }
+
+  function buildItemDetailModel(itemId, catalogs = {}) {
+    const id = Number(itemId);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const idStr = String(id);
+    const dropItem = catalogs.dropCatalog?.items?.[idStr] || null;
+    const det = catalogs.itemDetails?.[idStr] || null;
+    let labelRow = null;
+    if (Array.isArray(catalogs.itemLabels)) {
+      labelRow = catalogs.itemLabels.find((r) => Array.isArray(r) && Number(r[0]) === id) || null;
+    }
+    if (!dropItem && !det && !labelRow) return null;
+
+    const name = String(dropItem?.[0] || labelRow?.[1] || `#${id}`);
+    const category = String(dropItem?.[1] || (labelRow?.[2] === "card" ? "card" : "etc"));
+    const sell = Number(dropItem?.[2] || 0);
+    const weight = Number(dropItem?.[3] || 0);
+    const cardSlots = Number(dropItem?.[4] || 0);
+
+    const eqRow = catalogs.equipReq?.items?.[idStr] || null;
+    const equipLv = eqRow ? Number(eqRow[0] || 0) : 0;
+    const jobIdx = eqRow ? Number(eqRow[1]) : -1;
+    const weaponType = eqRow?.[2] ? String(eqRow[2]) : "";
+    const jobLabels = catalogs.jobLabels && typeof catalogs.jobLabels === "object" ? catalogs.jobLabels : {};
+    let jobsLabel = "";
+    if (category === "equipment") {
+      if (jobIdx < 0) jobsLabel = "全職業";
+      else {
+        const list = catalogs.equipReq?.jobSets?.[jobIdx];
+        jobsLabel = Array.isArray(list) && list.length
+          ? list.map((j) => jobLabels[j] || j).join("、")
+          : "無可用職業";
+      }
+    }
+
+    const slots = Array.isArray(det?.slots) ? det.slots : [];
+    const slotLabels = [...new Set(slots.map((s) => EQUIP_SLOT_NAMES[s] || s))];
+    const slotType = det?.slotType ? String(det.slotType) : "";
+    const ele = det?.ele ? String(det.ele) : "";
+
+    // Build reverse drop sources (which monsters drop this item + their spawn maps)
+    const mapsByMobId = new Map();
+    const rawMaps = Array.isArray(catalogs.roCatalog) ? catalogs.roCatalog : (Array.isArray(catalogs.roCatalog?.maps) ? catalogs.roCatalog.maps : []);
+    for (const m of rawMaps) {
+      for (const mon of (Array.isArray(m?.monsters) ? m.monsters : [])) {
+        const mid = Number(mon?.id || 0);
+        if (!mid) continue;
+        if (!mapsByMobId.has(mid)) mapsByMobId.set(mid, []);
+        mapsByMobId.get(mid).push({ id: String(m.id || ""), name: String(m.name || m.id || "") });
+      }
+    }
+
+    const sources = [];
+    if (catalogs.dropCatalog?.monsters) {
+      for (const [midStr, mRow] of Object.entries(catalogs.dropCatalog.monsters)) {
+        if (!Array.isArray(mRow) || !Array.isArray(mRow[7])) continue;
+        const mId = Number(midStr);
+        for (const d of mRow[7]) {
+          if (!Array.isArray(d) || Number(d[0]) !== id) continue;
+          const rate = Number(d[1] || 0);
+          const dKind = Number(d[2] || 0);
+          const bossCode = Number(mRow[2] || 0);
+          sources.push({
+            monsterId: mId,
+            monsterName: String(mRow[0] || `#${mId}`),
+            monsterLv: Number(mRow[1] || 1),
+            monsterKind: bossCode === 2 ? "mvp" : bossCode === 1 ? "boss" : "normal",
+            rate,
+            rateText: formatDropRate(rate),
+            isCard: dKind === 1,
+            isMvpDrop: dKind === 2,
+            maps: mapsByMobId.get(mId) || [],
+          });
+        }
+      }
+    }
+    sources.sort((a, b) => b.rate - a.rate || a.monsterLv - b.monsterLv || a.monsterId - b.monsterId);
+
+    return {
+      id,
+      name,
+      category,
+      categoryLabel: CATEGORY_NAMES[category] || category,
+      desc: det?.desc ? String(det.desc) : "",
+      sell,
+      buy: det?.buy ? Number(det.buy) : 0,
+      weight,
+      cardSlots,
+      noSell: Boolean(det?.noSell),
+      noTrade: Boolean(det?.noTrade),
+      refineable: Boolean(det?.refineable),
+      atk: det?.atk != null ? Number(det.atk) : null,
+      def: det?.def != null ? Number(det.def) : null,
+      wLv: det?.wLv ? Number(det.wLv) : 0,
+      equipLv,
+      useLv: det?.useLv ? Number(det.useLv) : 0,
+      slots,
+      slotLabels,
+      slotType,
+      slotTypeLabel: slotType ? (CARD_SLOT_NAMES[slotType] || slotType) : "",
+      ele,
+      eleLabel: ele ? (ELEMENT_NAMES[ele] || ele) : "",
+      weaponType,
+      weaponTypeLabel: weaponType ? (WEAPON_NAMES[weaponType] || weaponType) : "",
+      jobsLabel,
+      sources,
+    };
+  }
+
+  function toAssetBlob(raw, mimeType = "image/png") {
+    if (!raw) return null;
+    if (typeof Blob !== "undefined" && raw instanceof Blob) {
+      return raw.type ? raw : raw.slice(0, raw.size, mimeType);
+    }
+    if (raw instanceof Uint8Array || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      return typeof Blob !== "undefined" ? new Blob([raw], { type: mimeType }) : null;
+    }
+    if (typeof raw === "object") {
+      if (typeof Blob !== "undefined" && raw.blob instanceof Blob) {
+        return raw.blob.type ? raw.blob : raw.blob.slice(0, raw.blob.size, mimeType);
+      }
+      if (raw.bytes) {
+        return typeof Blob !== "undefined" ? new Blob([raw.bytes], { type: raw.type || mimeType }) : null;
+      }
+    }
+    return null;
+  }
+
+  function collectMapThumbEntriesFromPack({ baseRecord = null, watchEntries = [] } = {}) {
+    const entries = new Map();
+    if (baseRecord && baseRecord.enabled !== false) {
+      const fileMap = baseRecord.files instanceof Map
+        ? baseRecord.files
+        : (baseRecord.data instanceof Map ? baseRecord.data : null);
+      if (fileMap) {
+        for (const [p, raw] of fileMap.entries()) {
+          if (typeof p !== "string" || !MAP_THUMB_PATH_RE.test(p)) continue;
+          const mime = p.endsWith(".jpg") ? "image/jpeg" : "image/png";
+          entries.set(p, () => toAssetBlob(raw, mime));
+        }
+      }
+    }
+    const sortedWatch = (Array.isArray(watchEntries) ? watchEntries : [])
+      .slice()
+      .sort((a, b) => String(a?.group || "").localeCompare(String(b?.group || "")));
+    for (const w of sortedWatch) {
+      const archive = w?.archive;
+      const table = w?.indexTable;
+      if (!archive || typeof archive.slice !== "function" || !table || typeof table !== "object") continue;
+      for (const [p, range] of Object.entries(table)) {
+        if (entries.has(p) || !MAP_THUMB_PATH_RE.test(p)) continue;
+        if (!Array.isArray(range) || range.length < 2) continue;
+        const start = Number(range[0]);
+        const size = Number(range[1]);
+        if (!Number.isFinite(start) || !Number.isFinite(size) || start < 0 || size <= 0) continue;
+        const mime = p.endsWith(".jpg") ? "image/jpeg" : "image/png";
+        entries.set(p, () => archive.slice(start, start + size, mime));
+      }
+    }
+    return entries;
+  }
+
+  function resolveMapThumbCandidate(mapId, lookupFn) {
+    const id = String(mapId || "").trim();
+    if (!id || typeof lookupFn !== "function") return null;
+    const miniPath = `client/map/${id}.png`;
+    const miniBlob = lookupFn(miniPath);
+    if (miniBlob) return { path: miniPath, isScene: false, blob: miniBlob };
+    const scenePath = `client/backdrop/map/${id}.jpg`;
+    const sceneBlob = lookupFn(scenePath);
+    if (sceneBlob) return { path: scenePath, isScene: true, blob: sceneBlob };
+    return null;
+  }
+
+  function formatCompactMinutes(totalMins) {
+    const m = Math.max(1, Math.round(Number(totalMins) || 0));
+    if (m < 60) return `${m}分`;
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r > 0 ? `${h}h${r}m` : `${h}h`;
+  }
+
+  function parseMvpStatusLine(line) {
+    const text = String(line || "").trim();
+    if (!text) return null;
+    if (text === "這張圖沒有 MVP") {
+      return { state: "none", names: [], mins: null, raw: text };
+    }
+    const aliveMatch = text.match(/^MVP\s*活著[（(](.+)[）)]$/);
+    if (aliveMatch) {
+      const inner = aliveMatch[1].trim();
+      const firstPart = inner.split(/[；;]/)[0].replace(/^\d+\s*隻輪流出現[:：]\s*/, "").trim();
+      const names = firstPart.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
+      return { state: "alive", names, mins: 0, raw: text };
+    }
+    const respawnMatch = text.match(/^MVP\s*重生中.*?約\s*(\d+)\s*分鐘[（(](.+)[）)]$/);
+    if (respawnMatch) {
+      const mins = Number(respawnMatch[1]);
+      const inner = respawnMatch[2].trim().replace(/^\d+\s*隻輪流出現[:：]\s*/, "");
+      const names = inner.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
+      return { state: "respawn", names, mins: Number.isFinite(mins) ? mins : null, raw: text };
+    }
+    const unknownMatch = text.match(/^MVP\s*還沒開始計時.*[（(](.+)[）)]$/);
+    if (unknownMatch) {
+      const inner = unknownMatch[1].trim().replace(/^\d+\s*隻輪流出現[:：]\s*/, "");
+      const names = inner.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
+      return { state: "unknown", names, mins: null, raw: text };
+    }
+    return { state: "unknown", names: [], mins: null, raw: text };
+  }
+
+  function summarizeMapMvpEntries(lines) {
+    const parsed = (Array.isArray(lines) ? lines : [])
+      .map(parseMvpStatusLine)
+      .filter(Boolean);
+    if (!parsed.length) {
+      return { state: "none", pillText: "—", tooltip: "", aliveCount: 0, respawnCount: 0 };
+    }
+    const alive = parsed.filter((p) => p.state === "alive");
+    const respawning = parsed.filter((p) => p.state === "respawn");
+    const unknown = parsed.filter((p) => p.state === "unknown");
+    const tooltip = parsed.map((p) => p.raw).join("\n");
+
+    if (alive.length > 0) {
+      const firstName = alive[0].names[0] || "MVP";
+      const pillText = alive.length > 1
+        ? `● ${firstName} +${alive.length - 1}`
+        : `● ${firstName}`;
+      return { state: "alive", pillText, tooltip, aliveCount: alive.length, respawnCount: respawning.length };
+    }
+    if (respawning.length > 0) {
+      const soonest = respawning.slice().sort((a, b) => (a.mins ?? 99999) - (b.mins ?? 99999))[0];
+      const timeStr = soonest.mins !== null ? formatCompactMinutes(soonest.mins) : "重生中";
+      const bossName = soonest.names[0] || "";
+      const pillText = bossName ? `${timeStr} · ${bossName}` : timeStr;
+      return { state: "respawn", pillText, tooltip, aliveCount: 0, respawnCount: respawning.length };
+    }
+    if (unknown.length > 0) {
+      return { state: "unknown", pillText: "未計時", tooltip, aliveCount: 0, respawnCount: 0 };
+    }
+    return { state: "none", pillText: "—", tooltip: "這張圖沒有 MVP", aliveCount: 0, respawnCount: 0 };
+  }
+
+  function parseBuffLine(line) {
+    const raw = String(line || "").trim();
+    if (!raw || raw === "（沒有）") return null;
+    const body = raw.replace(/^▲\s*/, "");
+    // Match trailing "（..., 剩 X）"
+    const m = body.match(/^(.*?)[（(]([^）()]+?)[，,]\s*剩\s*([^）()]+?)[）)]$/);
+    if (m) {
+      const name = m[1].replace(/[（(]效果給同圖的隊友[^）)]*[）)]/g, "").trim();
+      const kind = m[2].trim();
+      const remain = m[3].replace(/\s*的掛機時間$/, "").replace(/\s+/g, "").trim();
+      return { name: name || body, kind, remain, raw };
+    }
+    return { name: body, kind: "", remain: "", raw };
+  }
+
+  function buildWarpMemoViewModel(snapshot, mapNameFn = (id) => id) {
+    if (!snapshot || typeof snapshot !== "object") return null;
+    const rawLv = Number(snapshot.character?.skills?.[WARP_PORTAL_SKILL] ?? 0);
+    const lv = Math.max(0, Math.min(4, Math.floor(rawLv)));
+    if (lv < 1) return null;
+    const slotCount = Math.max(0, Math.min(3, lv - 1));
+    const curMapId = String(snapshot.mapId || "");
+    const dead = snapshot.activity === "dead";
+    const memoArr = Array.isArray(snapshot.warpMemo) ? snapshot.warpMemo : [];
+    const gems = (Array.isArray(snapshot.inventory) ? snapshot.inventory : [])
+      .filter((st) => Number(st?.itemId) === BLUE_GEMSTONE_ID)
+      .reduce((acc, st) => acc + (Number(st?.qty) || 0), 0);
+    const slots = [];
+    for (let i = 0; i < slotCount; i += 1) {
+      const mid = memoArr[i] ? String(memoArr[i]) : null;
+      slots.push({
+        index: i,
+        mapId: mid,
+        mapName: mid ? String(mapNameFn(mid) || mid) : "",
+        isHere: Boolean(mid && mid === curMapId),
+        canWarp: Boolean(mid && mid !== curMapId && !dead),
+      });
+    }
+    return { lv, slotCount, curMapId, dead, gems, slots };
+  }
+
+  function findLocationPanel(doc = typeof document !== "undefined" ? document : null) {
+    if (!doc) return null;
+    const legends = doc.querySelectorAll(".xp-group > .legend");
+    for (const leg of legends) {
+      if ((leg.textContent || "").trim() === "地點與戰況") {
+        const grp = leg.parentElement;
+        const inner = grp?.querySelector(":scope > .grid.gap-1") || grp;
+        if (inner) return { kind: "classic", panel: grp, body: inner };
+      }
+    }
+    const captions = doc.querySelectorAll(".xp-title .caption, .xp-title");
+    for (const cap of captions) {
+      if ((cap.textContent || "").trim() === "地點與目標") {
+        const win = cap.closest(".xp-window") || cap.parentElement?.parentElement;
+        const body = win?.querySelector(".grid.gap-1") || null;
+        if (win && body) return { kind: "ui2", panel: win, body };
+      }
+    }
+    return null;
+  }
+
+  function isNativeMapPickerDrawer(el) {
+    if (!el || !el.classList?.contains("xp-sunken")) return false;
+    const btns = [...(el.querySelectorAll?.("button") || [])];
+    return btns.some((b) => (b.textContent || "").trim() === "前往");
+  }
+
+  function buildMapPickerCatalog({ roCatalog, marketTowns, monsterMeta, mapDrops, itemLabels } = {}) {
+    const monMeta = monsterMeta && typeof monsterMeta === "object" ? monsterMeta : {};
+    const dropsByMap = mapDrops && typeof mapDrops === "object" ? mapDrops : {};
+    const itemNameById = new Map();
+    if (Array.isArray(itemLabels)) {
+      for (const row of itemLabels) {
+        if (Array.isArray(row) && row.length >= 2) {
+          itemNameById.set(Number(row[0]), String(row[1] || ""));
+        }
+      }
+    }
+
+    const entries = [];
+    const seen = new Set();
+
+    // 1. Towns from marketTowns
+    if (marketTowns && typeof marketTowns === "object") {
+      for (const [id, name] of Object.entries(marketTowns)) {
+        const mid = String(id || "").trim();
+        const nm = String(name || mid).trim();
+        if (!mid || seen.has(mid)) continue;
+        seen.add(mid);
+        entries.push({
+          id: mid,
+          name: nm,
+          region: "城鎮",
+          isTown: true,
+          monsters: [],
+          minLv: 0,
+          maxLv: 0,
+          feeLv: 0,
+          hasMvp: false,
+          mvpNames: [],
+          drops: [],
+          searchHay: `${nm} ${mid} 城鎮`.toLowerCase(),
+        });
+      }
+    }
+
+    // 2. Hunting / Dungeon maps from roCatalog (array or { maps: [] })
+    const rawMaps = Array.isArray(roCatalog) ? roCatalog : (Array.isArray(roCatalog?.maps) ? roCatalog.maps : []);
+    for (const m of rawMaps) {
+      const mid = String(m?.id || "").trim();
+      if (!mid || seen.has(mid)) continue;
+      seen.add(mid);
+      const nm = String(m.name || mid).trim();
+      const region = String(m.region || "其他").trim() || "其他";
+      const rawMons = Array.isArray(m.monsters) ? m.monsters : [];
+      let minLv = Infinity;
+      let maxLv = 0;
+      let normalMaxLv = 0;
+      let allMaxLv = 0;
+      const mvpNames = [];
+      const monsters = [];
+
+      for (const mon of rawMons) {
+        const monId = Number(mon?.id || 0);
+        const meta = monMeta[String(monId)];
+        const lv = Array.isArray(meta) ? Number(meta[1] || 0) : Number(mon?.lv || 0);
+        const bossMeta = Array.isArray(meta) ? String(meta[3] || "") : "";
+        const kind = mon?.kind || (bossMeta === "mvp" ? "mvp" : bossMeta === "boss" ? "boss" : "normal");
+        const mName = String(mon?.name || (Array.isArray(meta) ? meta[0] : "") || `#${monId}`);
+        if (lv > 0) {
+          if (lv < minLv) minLv = lv;
+          if (lv > maxLv) maxLv = lv;
+          allMaxLv = Math.max(allMaxLv, lv);
+          if (kind === "normal") normalMaxLv = Math.max(normalMaxLv, lv);
+        }
+        if (kind === "mvp") mvpNames.push(mName);
+        monsters.push({ id: monId, name: mName, lv, kind });
+      }
+      monsters.sort((a, b) => {
+        const rank = (k) => (k === "mvp" ? 0 : k === "boss" ? 1 : 2);
+        return rank(a.kind) - rank(b.kind) || b.lv - a.lv;
+      });
+
+      const rawDrops = Array.isArray(dropsByMap[mid]) ? dropsByMap[mid] : [];
+      const drops = rawDrops.map((d) => {
+        const itemId = Number(Array.isArray(d) ? d[0] : 0);
+        const isCard = Boolean(Array.isArray(d) ? d[2] : false);
+        const rate = Number(Array.isArray(d) ? d[1] : 0);
+        return {
+          id: itemId,
+          name: itemNameById.get(itemId) || `#${itemId}`,
+          isCard,
+          rate,
+        };
+      });
+
+      const isTown = monsters.length === 0 && region === "城鎮";
+      const feeLv = isTown ? 0 : (normalMaxLv || allMaxLv);
+      entries.push({
+        id: mid,
+        name: nm,
+        region,
+        isTown,
+        monsters,
+        minLv: Number.isFinite(minLv) ? minLv : 0,
+        maxLv,
+        feeLv,
+        hasMvp: mvpNames.length > 0,
+        mvpNames,
+        drops,
+        searchHay: [nm, mid, region, ...monsters.map((x) => x.name), ...drops.map((d) => d.name)].join(" ").toLowerCase(),
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.isTown !== b.isTown) return a.isTown ? -1 : 1;
+      return a.region.localeCompare(b.region, "zh-Hant") || a.minLv - b.minLv || a.name.localeCompare(b.name, "zh-Hant");
+    });
+    return entries;
+  }
+
+  function computeMapWarpFee(mapEntry, snapshot) {
+    const mapId = String(mapEntry?.id || "");
+    const baseLv = Number(snapshot?.character?.baseLv || 0);
+    const saveMap = String(snapshot?.saveMap || "");
+    const zeny = Number(snapshot?.character?.zeny ?? Infinity);
+    const dead = snapshot?.activity === "dead";
+
+    let rawFee = 0;
+    if (mapEntry?.isTown || !(mapEntry?.feeLv > 0)) {
+      rawFee = WARP_FEE_TOWN;
+    } else if (mapEntry.feeLv <= WARP_FEE_FREE_MAP_LV) {
+      rawFee = 0;
+    } else {
+      rawFee = Math.floor(mapEntry.feeLv * mapEntry.feeLv * 1.5) + mapEntry.feeLv * 10;
+    }
+
+    const isSave = Boolean(saveMap && saveMap === mapId);
+    const fee = (baseLv > 0 && baseLv <= WARP_FEE_FREE_MAX_LV) || isSave ? 0 : rawFee;
+
+    const lv = Math.min(4, Math.floor(Number(snapshot?.character?.skills?.[WARP_PORTAL_SKILL] ?? 0)));
+    const slotCount = Math.max(0, Math.min(3, lv - 1));
+    const usableMemo = (Array.isArray(snapshot?.warpMemo) ? snapshot.warpMemo : []).slice(0, slotCount).filter(Boolean);
+    const gems = (Array.isArray(snapshot?.inventory) ? snapshot.inventory : [])
+      .filter((st) => Number(st?.itemId) === BLUE_GEMSTONE_ID)
+      .reduce((acc, st) => acc + (Number(st?.qty) || 0), 0);
+    const portalReady = fee > BLUE_GEMSTONE_PRICE
+      && snapshot?.config?.autoWarpPortal !== false
+      && !dead
+      && lv >= 2
+      && usableMemo.includes(mapId)
+      && gems > 0;
+
+    const shortZeny = !portalReady && Number.isFinite(zeny) && fee > zeny ? fee - zeny : 0;
+    const label = portalReady
+      ? "傳送之陣"
+      : fee <= 0
+        ? (isSave ? "免費（儲存點）" : "免費")
+        : `${fee.toLocaleString()} z`;
+
+    return { fee, portalReady, shortZeny, label, isMemo: usableMemo.includes(mapId) };
+  }
+
+  function findMatchedDrops(entry, query) {
+    const kw = String(query || "").trim().toLowerCase();
+    if (!kw || !Array.isArray(entry?.drops) || entry.drops.length === 0) return [];
+    const tokens = kw.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    const allMatch = entry.drops.filter((d) => {
+      const nm = String(d?.name || "").toLowerCase();
+      return tokens.every((tk) => nm.includes(tk));
+    });
+    const hits = allMatch.length
+      ? allMatch
+      : entry.drops.filter((d) => {
+        const nm = String(d?.name || "").toLowerCase();
+        return tokens.some((tk) => nm.includes(tk));
+      });
+    return hits.slice().sort((a, b) => {
+      const aExact = String(a.name || "").toLowerCase() === kw ? 1 : 0;
+      const bExact = String(b.name || "").toLowerCase() === kw ? 1 : 0;
+      return bExact - aExact || (b.rate || 0) - (a.rate || 0) || (b.isCard ? 1 : 0) - (a.isCard ? 1 : 0);
+    });
+  }
+
+  function filterMapPickerEntries(entries, {
+    tab = "all",
+    region = "",
+    query = "",
+    favSet = new Set(),
+    quickSet = new Set(),
+  } = {}) {
+    const kw = String(query || "").trim().toLowerCase();
+    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    const matched = (Array.isArray(entries) ? entries : []).filter((m) => {
+      if (tab === "quick" && !favSet.has(m.id) && !quickSet.has(m.id)) return false;
+      if (tab === "town" && !m.isTown) return false;
+      if (tab === "hunt" && m.isTown) return false;
+      if (tab === "mvp" && !m.hasMvp) return false;
+      if (region && m.region !== region) return false;
+      if (tokens.length && !tokens.every((tk) => m.searchHay.includes(tk))) return false;
+      return true;
+    });
+    if (!tokens.length) return matched;
+    // Rank search hits: direct map/id match -> monster match -> drop match sorted by highest drop rate!
+    return matched.slice().sort((a, b) => {
+      const scoreOf = (m) => {
+        const nameId = `${m.name} ${m.id}`.toLowerCase();
+        if (tokens.every((tk) => nameId.includes(tk))) return [0, 0];
+        const monHay = m.monsters.map((x) => x.name).join(" ").toLowerCase();
+        if (tokens.every((tk) => monHay.includes(tk))) return [1, 0];
+        const dropHits = findMatchedDrops(m, kw);
+        const topRate = dropHits.length ? (dropHits[0].rate || 0) : 0;
+        return [2, -topRate];
+      };
+      const [ra, pa] = scoreOf(a);
+      const [rb, pb] = scoreOf(b);
+      return ra - rb || pa - pb || a.minLv - b.minLv || a.name.localeCompare(b.name, "zh-Hant");
+    });
+  }
+
+  const exported = {
+    formatCompactMinutes,
+    parseMvpStatusLine,
+    summarizeMapMvpEntries,
+    parseBuffLine,
+    buildWarpMemoViewModel,
+    buildMapPickerCatalog,
+    computeMapWarpFee,
+    findMatchedDrops,
+    filterMapPickerEntries,
+    findLocationPanel,
+    isNativeMapPickerDrawer,
+    toAssetBlob,
+    collectMapThumbEntriesFromPack,
+    resolveMapThumbCandidate,
+    classifyRotationStatus,
+    formatDropRate,
+    getElementModifiers,
+    buildMonsterDetailModel,
+    buildItemDetailModel,
+  };
+
+  root.PQConsoleLocationEnhancer = exported;
+  if (typeof module === "object" && module.exports) {
+    module.exports = exported;
+  }
+
+  if (typeof document === "undefined" || typeof window === "undefined" || !root.chrome?.runtime?.getURL) {
+    return;
+  }
+  if (!/^https:\/\/playpq\.com$/i.test(window.location.origin)) {
+    return;
+  }
+
+  const LS_MVP_OPEN_KEY = "pq_loc_mvp_open_v1";
+  const LS_MVP_ALIVE_ONLY_KEY = "pq_loc_mvp_alive_only_v1";
+  const LS_BUFF_OPEN_KEY = "pq_loc_buff_open_v1";
+  const LS_MAP_FAVS_KEY = "pq_loc_map_favs_v1";
+  const LS_MAP_RECENT_KEY = "pq_loc_map_recent_v1";
+
+  function readBoolPref(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      if (v === "1") return true;
+      if (v === "0") return false;
+    } catch {}
+    return fallback;
+  }
+
+  function readStrListPref(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x || "").trim()).filter(Boolean);
+    } catch {}
+    return [];
+  }
+
+  function writeStrListPref(key, list) {
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {}
+  }
+
+  const state = {
+    charId: "",
+    snapshot: null,
+    mapNameById: new Map(),
+    mapIdByName: new Map(),
+    mapEntries: [],
+    mapEntryById: new Map(),
+    population: {},
+    popFetchedAt: 0,
+    favMaps: new Set(readStrListPref(LS_MAP_FAVS_KEY)),
+    recentMaps: readStrListPref(LS_MAP_RECENT_KEY).slice(0, 8),
+    watchManifest: {},
+    thumbPackPromise: null,
+    thumbPackManifestKey: "",
+    thumbUrlCache: new Map(),
+    assetUrlCache: new Map(),
+    rawCatalogs: {},
+    detailCatalogsLoaded: false,
+    detailCatalogsPromise: null,
+    modal: {
+      open: false,
+      mode: "picker", // "picker" | "info"
+      tab: "all",
+      region: "",
+      query: "",
+      selectedId: "",
+      detailStack: [],
+      showAllDrops: false,
+      detailRenderSeq: 0,
+      backdropEl: null,
+      listEl: null,
+      detailEl: null,
+      footInfoEl: null,
+      goBtnEl: null,
+      regionSelEl: null,
+      tabBtns: new Map(),
+      searchEl: null,
+    },
+    catalogLoaded: false,
+    bootFetched: false,
+    busy: false,
+    feedback: "",
+    feedbackTone: "",
+    feedbackTimer: 0,
+    mvpOpen: readBoolPref(LS_MVP_OPEN_KEY, true),
+    mvpAliveOnly: readBoolPref(LS_MVP_ALIVE_ONLY_KEY, false),
+    buffOpen: readBoolPref(LS_BUFF_OPEN_KEY, true),
+    mountedBody: null,
+    panelObserver: null,
+    shell: null,
+    sigs: {},
+  };
+
+  const mapNameOf = (mid) => state.mapNameById.get(mid) || mid;
+
+  function detectCurrentCharName() {
+    const classicName = [...document.querySelectorAll(".xp-title .caption")]
+      .map((c) => {
+        const t = (c.textContent || "").trim();
+        return t.match(/^.+? - \[([^\]]+)\]\s+.+?\s+Lv\.\d+\s*\/\s*Job\s+\d+$/)?.[1]
+          || t.match(/^P文字冒險Q - \[([^\]]+)\]/)?.[1];
+      })
+      .find(Boolean);
+    if (classicName) return classicName;
+    const ui2Name = document.querySelector(
+      '.ui2-avatar + div > b:first-child, .ui2-mstatus button[aria-label="打開完整狀態"] > b:first-child, b[class*="text-[var(--ink-name"]'
+    );
+    return (ui2Name?.textContent || "").replace(/^[★☆✦✧✪✫✬✭✮✯]\s*/, "").trim();
+  }
+
+  function setFeedback(text, tone = "ok") {
+    state.feedback = text || "";
+    state.feedbackTone = tone || "";
+    clearTimeout(state.feedbackTimer);
+    if (state.feedback) {
+      state.feedbackTimer = setTimeout(() => {
+        state.feedback = "";
+        state.feedbackTone = "";
+        scheduleSync();
+      }, 3600);
+    }
+    scheduleSync();
+  }
+
+  async function loadMapCatalog({ force = false } = {}) {
+    if (state.catalogLoaded && !force && state.mapEntries.length > 0) return;
+    state.catalogLoaded = true;
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "ro-vault:get-catalogs",
+        keys: ["roCatalog", "marketTowns", "monsterMeta", "mapDrops", "itemLabels"],
+      });
+      const cats = res?.ok && res.catalogs ? res.catalogs : {};
+      state.rawCatalogs = { ...state.rawCatalogs, ...cats };
+      const nextWatchManifest = res?.meta?.watchManifest && typeof res.meta.watchManifest === "object"
+        ? res.meta.watchManifest
+        : null;
+      if (nextWatchManifest) {
+        const nextKey = Object.keys(nextWatchManifest).sort().join(",");
+        if (nextKey !== state.thumbPackManifestKey) {
+          state.watchManifest = nextWatchManifest;
+          state.thumbPackPromise = null;
+          clearThumbUrlCache();
+        }
+      }
+      const entries = buildMapPickerCatalog(cats);
+      state.mapEntries = entries;
+      state.mapEntryById.clear();
+      for (const e of entries) {
+        state.mapEntryById.set(e.id, e);
+        state.mapNameById.set(e.id, e.name);
+        if (!state.mapIdByName.has(e.name)) state.mapIdByName.set(e.name, e.id);
+      }
+      scheduleSync();
+      if (state.modal.open) {
+        if (state.modal.mode === "picker") renderMapModalBody();
+        else renderMapInfoBody();
+      }
+    } catch {}
+  }
+
+  async function ensureDetailCatalogs() {
+    if (state.detailCatalogsLoaded) return state.rawCatalogs;
+    if (state.detailCatalogsPromise) return state.detailCatalogsPromise;
+    state.detailCatalogsPromise = (async () => {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: "ro-vault:get-catalogs",
+          keys: ["dropCatalog", "monsterDetails", "itemDetails", "equipReq", "jobLabels"],
+        });
+        if (res?.ok && res.catalogs) {
+          state.rawCatalogs = { ...state.rawCatalogs, ...res.catalogs };
+          state.detailCatalogsLoaded = true;
+        }
+      } catch {}
+      return state.rawCatalogs;
+    })().finally(() => {
+      state.detailCatalogsPromise = null;
+    });
+    return state.detailCatalogsPromise;
+  }
+
+  async function refreshMapPopulation() {
+    if (Date.now() - state.popFetchedAt < 30000) return;
+    state.popFetchedAt = Date.now();
+    try {
+      const res = await fetch("/api/maps/population", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      if (data?.maps && typeof data.maps === "object") {
+        state.population = data.maps;
+        if (state.modal.open) {
+          if (state.modal.mode === "picker") renderMapModalBody();
+          else renderMapInfoBody();
+        }
+      }
+    } catch {}
+  }
+
+  function recordRecentMap(mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    state.recentMaps = [mid, ...state.recentMaps.filter((x) => x !== mid)].slice(0, 8);
+    writeStrListPref(LS_MAP_RECENT_KEY, state.recentMaps);
+  }
+
+  function toggleFavMap(mapId) {
+    const mid = String(mapId || "").trim();
+    if (!mid) return;
+    if (state.favMaps.has(mid)) state.favMaps.delete(mid);
+    else state.favMaps.add(mid);
+    writeStrListPref(LS_MAP_FAVS_KEY, [...state.favMaps]);
+    if (state.modal.open) renderMapModalBody();
+  }
+
+  async function resolveCharId() {
+    if (state.charId) return state.charId;
+    try {
+      const res = await fetch("/api/characters", { credentials: "same-origin", signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data?.characters) ? data.characters : [];
+        const curName = detectCurrentCharName();
+        const hit = (curName ? list.find((c) => String(c?.name || "").trim() === curName) : null)
+          || (list.length === 1 ? list[0] : null);
+        if (hit?.id != null) {
+          state.charId = String(hit.id);
+          return state.charId;
+        }
+      }
+    } catch {}
+    return state.charId || "";
+  }
+
+  async function ensureInitialSnapshot() {
+    if (state.snapshot || state.bootFetched) return;
+    state.bootFetched = true;
+    try {
+      const cid = await resolveCharId();
+      if (!cid || state.snapshot) return;
+      const res = await fetch(`/api/characters/${encodeURIComponent(cid)}?deferCatchup=1`, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const snap = data?.view?.snapshot || data?.snapshot;
+      if (snap && typeof snap === "object" && !state.snapshot) {
+        state.snapshot = snap;
+        scheduleSync();
+      }
+    } catch {}
+  }
+
+  // mgb1：設定版本號跟著遊戲程式讀（遊戲自己送指令時用的值），讀不到才用 11
+  let mgbConfigLevelValue = "";
+  async function mgbConfigLevel() {
+    if (mgbConfigLevelValue) return mgbConfigLevelValue;
+    try {
+      const urls = [...new Set([
+        ...[...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => l.href),
+        ...[...document.scripts].map((x) => x.src),
+      ])].filter((u) => /^https:\/\/playpq\.com\/assets\/[\w-]+\.js$/.test(u));
+      for (const u of urls) {
+        const t = await (await fetch(u, { credentials: "same-origin" })).text();
+        const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+        if (!name) continue;
+        const v = new RegExp("\\[" + name[1].replace(/\$/g, "\\$") + "\\]:`(\\d{1,4})`").exec(t);
+        if (v) { mgbConfigLevelValue = v[1]; return mgbConfigLevelValue; }
+      }
+    } catch {}
+    return "11";
+  }
+
+  async function sendCommand(command) {
+    if (state.busy) return false;
+    state.busy = true;
+    scheduleSync();
+    try {
+      const cid = await resolveCharId();
+      if (!cid) throw new Error("無法確認目前角色 ID");
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const commandId = globalThis.crypto?.randomUUID
+          ? globalThis.crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        const res = await fetch(`/api/characters/${encodeURIComponent(cid)}/commands`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "content-type": "application/json",
+            "x-ro-client": "1",
+            "x-ro-config-level": await mgbConfigLevel(),
+          },
+          body: JSON.stringify({ commandId, command }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const text = await res.text();
+        let body = {};
+        try { body = text ? JSON.parse(text) : {}; } catch {}
+        if (res.ok) {
+          const view = body?.view && typeof body.view === "object" ? body.view : null;
+          const snap = view?.snapshot || body?.snapshot || null;
+          if (snap && typeof snap === "object") {
+            state.snapshot = snap;
+            try {
+              window.postMessage({
+                source: "ro-vault-cmd-view",
+                characterId: cid,
+                view: view?.snapshot ? view : { snapshot: snap },
+              }, window.location.origin);
+            } catch {}
+          }
+          return true;
+        }
+        const code = body?.error?.code || `HTTP_${res.status}`;
+        const message = body?.error?.message || `HTTP ${res.status}`;
+        if (attempt < 2 && (RETRYABLE_CODES.has(code) || [429, 502, 503, 504].includes(res.status))) {
+          await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(message);
+      }
+      throw new Error("伺服器忙碌，請稍後再試");
+    } catch (err) {
+      setFeedback(`操作失敗：${err?.message || String(err)}`, "error");
+      return false;
+    } finally {
+      state.busy = false;
+      scheduleSync();
+    }
+  }
+
+  async function warpToMap(mapId, label, { confirm = false } = {}) {
+    if (!mapId || state.busy) return;
+    if (state.snapshot?.activity === "dead") {
+      setFeedback("死亡狀態無法傳送", "error");
+      return;
+    }
+    if (state.snapshot?.mapId === mapId) return;
+    const targetName = label || mapNameOf(mapId);
+    if (confirm && !window.confirm(`確定要立即前往「${targetName}」嗎？\n（會中斷目前戰鬥並可能支付傳送費）`)) {
+      return;
+    }
+    const ok = await sendCommand({ type: "selectMap", mapId });
+    if (ok) {
+      recordRecentMap(mapId);
+      setFeedback(`✓ 已前往 ${targetName}`, "ok");
+    }
+    return ok;
+  }
+
+  // =========================================================================
+  // Modal Map Picker (🗺 選擇前往地圖)
+  // =========================================================================
+  function closeMapModal() {
+    state.modal.open = false;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
+    if (state.modal.backdropEl) {
+      state.modal.backdropEl.remove();
+      state.modal.backdropEl = null;
+    }
+    document.removeEventListener("keydown", onModalKeyDown, true);
+    scheduleSync();
+  }
+
+  function onModalKeyDown(e) {
+    if (!state.modal.open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.modal.detailStack.length > 0) {
+        state.modal.detailStack.pop();
+        renderActiveDetail();
+      } else {
+        closeMapModal();
+      }
+    } else if (e.key === "Enter" && state.modal.mode === "picker" && e.target === state.modal.searchEl) {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel && sel.id !== state.snapshot?.mapId && state.snapshot?.activity !== "dead") {
+        e.preventDefault();
+        void executeModalWarp(sel);
+      }
+    }
+  }
+
+  async function executeModalWarp(entry) {
+    if (!entry || state.busy) return;
+    if (entry.id === state.snapshot?.mapId) return;
+    const ok = await warpToMap(entry.id, entry.name);
+    if (ok) closeMapModal();
+    else if (state.modal.open) renderMapModalBody();
+  }
+
+  function getQuickMapSet() {
+    const s = state.snapshot;
+    const set = new Set(state.recentMaps);
+    if (s?.saveMap) set.add(String(s.saveMap));
+    for (const m of (Array.isArray(s?.warpMemo) ? s.warpMemo : [])) {
+      if (m) set.add(String(m));
+    }
+    for (const m of (Array.isArray(s?.mapRotation?.maps) ? s.mapRotation.maps : [])) {
+      if (m) set.add(String(m));
+    }
+    return set;
+  }
+
+  function clearThumbUrlCache() {
+    for (const item of state.thumbUrlCache.values()) {
+      if (item?.url) {
+        try { URL.revokeObjectURL(item.url); } catch {}
+      }
+    }
+    state.thumbUrlCache.clear();
+    for (const url of state.assetUrlCache.values()) {
+      if (url) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+    }
+    state.assetUrlCache.clear();
+  }
+
+  async function loadLocalMapThumbPack() {
+    const manifestKey = Object.keys(state.watchManifest || {}).sort().join(",");
+    if (state.thumbPackPromise && state.thumbPackManifestKey === manifestKey) {
+      return state.thumbPackPromise;
+    }
+    state.thumbPackManifestKey = manifestKey;
+    const promise = (async () => {
+      if (typeof indexedDB === "undefined") return new Map();
+      try {
+        if (typeof indexedDB.databases === "function") {
+          const dbs = await indexedDB.databases().catch(() => null);
+          if (Array.isArray(dbs) && !dbs.some((d) => d && d.name === "norn-resource-pack")) {
+            return new Map();
+          }
+        }
+        const records = await new Promise((resolve) => {
+          let aborted = false;
+          const req = indexedDB.open("norn-resource-pack", 1);
+          req.onupgradeneeded = () => {
+            aborted = true;
+            try { req.transaction?.abort(); } catch {}
+          };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (aborted || !db.objectStoreNames.contains("packs")) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            try {
+              const tx = db.transaction("packs", "readonly");
+              const store = tx.objectStore("packs");
+              const keysReq = store.getAllKeys();
+              const valsReq = store.getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const keys = keysReq.result || [];
+                const vals = valsReq.result || [];
+                const map = new Map();
+                for (let i = 0; i < keys.length; i += 1) map.set(String(keys[i]), vals[i]);
+                resolve(map);
+              };
+              tx.onerror = () => { db.close(); resolve(null); };
+              tx.onabort = () => { db.close(); resolve(null); };
+            } catch {
+              db.close();
+              resolve(null);
+            }
+          };
+        });
+        if (!records || records.size === 0) return new Map();
+
+        const baseRecord = records.get("current") || null;
+        const watchEntries = [];
+        const wm = state.watchManifest && typeof state.watchManifest === "object" ? state.watchManifest : {};
+        const watchKeys = [...records.keys()].filter((k) => k.startsWith("watch:")).sort();
+        for (const wk of watchKeys) {
+          const entry = records.get(wk);
+          if (!entry || typeof entry !== "object") continue;
+          const group = String(entry.group || wk.slice(6));
+          const meta = wm[group];
+          const archive = entry.archive instanceof Blob
+            ? entry.archive
+            : (entry.bytes ? new Blob([entry.bytes], { type: "application/zip" }) : null);
+          if (!archive || !meta || !Number.isFinite(meta.offset) || !Number.isFinite(meta.length)) continue;
+          if (archive.size < meta.offset + meta.length) continue;
+          try {
+            const indexTable = JSON.parse(await archive.slice(meta.offset, meta.offset + meta.length).text());
+            if (indexTable && typeof indexTable === "object") {
+              watchEntries.push({ group, archive, indexTable });
+            }
+          } catch {}
+        }
+        return collectMapThumbEntriesFromPack({ baseRecord, watchEntries });
+      } catch {
+        return new Map();
+      }
+    })();
+
+    state.thumbPackPromise = promise;
+    const result = await promise;
+    if (result.size === 0 && state.thumbPackPromise === promise) {
+      // Allow retrying on next modal open if user installs a resource pack later
+      state.thumbPackPromise = null;
+    }
+    return result;
+  }
+
+  async function resolveMapThumbUrl(mapId) {
+    const id = String(mapId || "").trim();
+    if (!id) return null;
+    if (state.thumbUrlCache.has(id)) return state.thumbUrlCache.get(id);
+    const packEntries = await loadLocalMapThumbPack();
+    if (!packEntries || packEntries.size === 0) return null;
+    const hit = resolveMapThumbCandidate(id, (p) => {
+      const getter = packEntries.get(p);
+      return typeof getter === "function" ? getter() : null;
+    });
+    if (!hit || !hit.blob) {
+      state.thumbUrlCache.set(id, null);
+      return null;
+    }
+    if (state.thumbUrlCache.size >= 100) clearThumbUrlCache();
+    const url = URL.createObjectURL(hit.blob);
+    const val = { url, isScene: hit.isScene };
+    state.thumbUrlCache.set(id, val);
+    return val;
+  }
+
+  async function resolveLocalPackAssetUrl(relPath) {
+    const p = String(relPath || "").trim();
+    if (!p) return "";
+    if (state.assetUrlCache.has(p)) return state.assetUrlCache.get(p) || "";
+    const packEntries = await loadLocalMapThumbPack();
+    if (!packEntries || packEntries.size === 0) return "";
+    const getter = packEntries.get(p);
+    const blob = typeof getter === "function" ? getter() : null;
+    if (!blob) {
+      state.assetUrlCache.set(p, "");
+      return "";
+    }
+    if (state.assetUrlCache.size >= 240) {
+      for (const u of state.assetUrlCache.values()) {
+        if (u) { try { URL.revokeObjectURL(u); } catch {} }
+      }
+      state.assetUrlCache.clear();
+    }
+    const url = URL.createObjectURL(blob);
+    state.assetUrlCache.set(p, url);
+    return url;
+  }
+
+  function pushDetailView(view) {
+    if (!state.modal.open) return;
+    const top = state.modal.detailStack[state.modal.detailStack.length - 1];
+    if (top && top.type === view.type && top.id === view.id) return;
+    state.modal.detailStack.push(view);
+    renderActiveDetail();
+  }
+
+  function selectMapInActiveModal(mapId) {
+    const entry = state.mapEntryById.get(String(mapId || ""));
+    if (!entry) return;
+    state.modal.selectedId = entry.id;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
+    if (state.modal.mode === "picker") renderMapModalBody();
+    else renderMapInfoBody();
+  }
+
+  function buildDetailBackBar(mapEntry) {
+    const bar = document.createElement("div");
+    bar.className = "pq-detail-nav";
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "pq-loc-mini-btn";
+    backBtn.textContent = state.modal.detailStack.length > 1 ? "← 返回上一層" : `← 返回${mapEntry ? `「${mapEntry.name}」` : "地圖"}`;
+    backBtn.addEventListener("click", () => {
+      state.modal.detailStack.pop();
+      renderActiveDetail();
+    });
+    bar.append(backBtn);
+    if (state.modal.detailStack.length > 1) {
+      const rootBtn = document.createElement("button");
+      rootBtn.type = "button";
+      rootBtn.className = "pq-loc-mini-btn";
+      rootBtn.textContent = "回到地圖";
+      rootBtn.addEventListener("click", () => {
+        state.modal.detailStack = [];
+        renderActiveDetail();
+      });
+      bar.append(rootBtn);
+    }
+    return bar;
+  }
+
+  function renderMonsterDetailInto(detail, monId, mapEntry, renderSeq) {
+    detail.replaceChildren();
+    detail.append(buildDetailBackBar(mapEntry));
+
+    if (!state.detailCatalogsLoaded) {
+      const loading = document.createElement("div");
+      loading.className = "pq-map-empty";
+      loading.textContent = "正在載入怪物詳細資料…";
+      detail.append(loading);
+      void ensureDetailCatalogs().then(() => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq) return;
+        renderActiveDetail();
+      });
+      return;
+    }
+
+    const model = buildMonsterDetailModel(monId, state.rawCatalogs);
+    if (!model) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = `找不到怪物 #${monId} 的詳細資料。`;
+      detail.append(emp);
+      return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "pq-entity-head";
+    const spriteWrap = document.createElement("div");
+    spriteWrap.className = "pq-entity-art";
+    spriteWrap.hidden = true;
+    const spriteImg = document.createElement("img");
+    spriteImg.className = "pq-entity-sprite";
+    spriteImg.alt = model.name;
+    spriteImg.addEventListener("error", () => { spriteWrap.hidden = true; });
+    spriteWrap.append(spriteImg);
+
+    const spritePath = `client/monster/${model.id}.png`;
+    if (state.assetUrlCache.has(spritePath)) {
+      const u = state.assetUrlCache.get(spritePath);
+      if (u) { spriteImg.src = u; spriteWrap.hidden = false; }
+    } else {
+      void resolveLocalPackAssetUrl(spritePath).then((u) => {
+        if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !spriteWrap.isConnected) return;
+        spriteImg.src = u;
+        spriteWrap.hidden = false;
+      });
+    }
+
+    const info = document.createElement("div");
+    info.className = "pq-entity-head-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "pq-entity-title-row";
+    const nm = document.createElement("span");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = model.name;
+    titleRow.append(nm);
+    if (model.kind === "mvp") {
+      const b = document.createElement("span");
+      b.className = "pq-loc-badge is-danger";
+      b.textContent = "MVP";
+      titleRow.append(b);
+    } else if (model.kind === "boss") {
+      const b = document.createElement("span");
+      b.className = "pq-loc-badge is-warn";
+      b.textContent = "Boss";
+      titleRow.append(b);
+    }
+    const beh = document.createElement("span");
+    beh.className = `pq-loc-badge${model.aggro ? " is-danger" : ""}`;
+    beh.textContent = model.stationary ? "定點" : model.aggro ? "主動" : "被動";
+    titleRow.append(beh);
+
+    const sub = document.createElement("div");
+    sub.className = "pq-map-detail-meta";
+    sub.textContent = `#${model.id} · Lv.${model.lv} · ${model.raceLabel} · ${model.sizeLabel} · ${model.elementLabel}${model.elementLv}`;
+    info.append(titleRow, sub);
+    head.append(spriteWrap, info);
+    detail.append(head);
+
+    // Core stats grid
+    if (model.hp != null) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "基本數值";
+      const grid = document.createElement("div");
+      grid.className = "pq-stat-grid";
+      const rows = [
+        ["HP", model.hp.toLocaleString()],
+        ["ATK", model.atkMin === model.atkMax ? model.atkMin.toLocaleString() : `${model.atkMin.toLocaleString()}–${model.atkMax.toLocaleString()}`],
+        ["DEF / MDEF", `${model.def} / ${model.mdef}`],
+        ["命中 / 迴避", `${model.hit} / ${model.flee}`],
+        ["Base EXP", model.baseExp.toLocaleString()],
+        ["Job EXP", model.jobExp.toLocaleString()],
+      ];
+      if (model.mvpExp > 0) rows.push(["MVP EXP", model.mvpExp.toLocaleString()]);
+      if (model.range) rows.push(["攻距 / 攻速", `${model.range} 格 · ${(model.attackDelay / 1000).toFixed(2)}s`]);
+      for (const [k, v] of rows) {
+        const cell = document.createElement("div");
+        cell.className = "pq-stat-cell";
+        const ck = document.createElement("span");
+        ck.className = "pq-stat-k";
+        ck.textContent = k;
+        const cv = document.createElement("span");
+        cv.className = "pq-stat-v";
+        cv.textContent = v;
+        cell.append(ck, cv);
+        grid.append(cell);
+      }
+      sec.append(st, grid);
+      if (model.stats) {
+        const statLine = document.createElement("div");
+        statLine.className = "pq-entity-subline";
+        const keys = ["STR", "AGI", "VIT", "INT", "DEX", "LUK"];
+        statLine.textContent = keys.map((k, i) => `${k} ${model.stats[i] ?? 0}`).join(" · ");
+        sec.append(statLine);
+      }
+      detail.append(sec);
+    }
+
+    // Elemental weakness / resistance
+    if (model.elementMods.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "受到各屬性攻擊倍率";
+      const wrap = document.createElement("div");
+      wrap.className = "pq-elem-grid";
+      for (const em of model.elementMods) {
+        const pill = document.createElement("span");
+        pill.className = `pq-elem-pill${em.pct >= 150 ? " is-weak-hi" : em.pct > 100 ? " is-weak" : em.pct <= 25 ? " is-resist" : ""}`;
+        pill.textContent = `${em.label} ${em.pct}%`;
+        wrap.append(pill);
+      }
+      sec.append(st, wrap);
+      detail.append(sec);
+    }
+
+    // Drops (clickable -> opens Item Detail!)
+    const renderDropList = (titleText, list) => {
+      if (!list.length) return;
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = titleText;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const d of list) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `pq-entity-row${d.isCard ? " is-card" : ""}`;
+        btn.title = "點擊查看道具詳細資訊";
+        const left = document.createElement("span");
+        left.className = "pq-entity-row-l";
+        const ico = document.createElement("img");
+        ico.className = "pq-mini-ico";
+        ico.alt = "";
+        ico.hidden = true;
+        const itemPath = `client/item/${d.id}.png`;
+        if (state.assetUrlCache.has(itemPath)) {
+          const u = state.assetUrlCache.get(itemPath);
+          if (u) { ico.src = u; ico.hidden = false; }
+        } else {
+          void resolveLocalPackAssetUrl(itemPath).then((u) => {
+            if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !ico.isConnected) return;
+            ico.src = u;
+            ico.hidden = false;
+          });
+        }
+        const label = document.createElement("span");
+        label.className = "pq-entity-row-name";
+        label.textContent = d.name;
+        left.append(ico, label);
+        const rate = document.createElement("span");
+        rate.className = "pq-entity-row-r";
+        rate.textContent = d.rateText;
+        btn.append(left, rate);
+        btn.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    };
+
+    renderDropList(`掉落與卡片（${model.drops.length} 項，點選看詳情）`, model.drops);
+    renderDropList(`MVP 獎勵（${model.mvpDrops.length} 項）`, model.mvpDrops);
+
+    // Spawn maps
+    if (model.maps.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = `出沒地圖（${model.maps.length} 張）`;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const mp of model.maps) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-entity-row";
+        btn.title = "點擊查看這張地圖資訊";
+        const l = document.createElement("span");
+        l.className = "pq-entity-row-name";
+        l.textContent = mp.name;
+        const r = document.createElement("span");
+        r.className = "pq-entity-row-r";
+        r.textContent = mp.respawnText ? `重生 ${mp.respawnText}` : (mp.region || mp.id);
+        btn.append(l, r);
+        btn.addEventListener("click", () => selectMapInActiveModal(mp.id));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    }
+  }
+
+  function renderItemDetailInto(detail, itemId, mapEntry, renderSeq) {
+    detail.replaceChildren();
+    detail.append(buildDetailBackBar(mapEntry));
+
+    if (!state.detailCatalogsLoaded) {
+      const loading = document.createElement("div");
+      loading.className = "pq-map-empty";
+      loading.textContent = "正在載入道具詳細資料…";
+      detail.append(loading);
+      void ensureDetailCatalogs().then(() => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq) return;
+        renderActiveDetail();
+      });
+      return;
+    }
+
+    const model = buildItemDetailModel(itemId, state.rawCatalogs);
+    if (!model) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = `找不到道具 #${itemId} 的詳細資料。`;
+      detail.append(emp);
+      return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "pq-entity-head";
+    const icoWrap = document.createElement("div");
+    icoWrap.className = "pq-entity-art is-item";
+    icoWrap.hidden = true;
+    const icoImg = document.createElement("img");
+    icoImg.className = "pq-entity-item-ico";
+    icoImg.alt = model.name;
+    icoImg.addEventListener("error", () => { icoWrap.hidden = true; });
+    icoWrap.append(icoImg);
+
+    const itemPath = `client/item/${model.id}.png`;
+    if (state.assetUrlCache.has(itemPath)) {
+      const u = state.assetUrlCache.get(itemPath);
+      if (u) { icoImg.src = u; icoWrap.hidden = false; }
+    } else {
+      void resolveLocalPackAssetUrl(itemPath).then((u) => {
+        if (!u || !state.modal.open || state.modal.detailRenderSeq !== renderSeq || !icoWrap.isConnected) return;
+        icoImg.src = u;
+        icoWrap.hidden = false;
+      });
+    }
+
+    const info = document.createElement("div");
+    info.className = "pq-entity-head-info";
+    const titleRow = document.createElement("div");
+    titleRow.className = "pq-entity-title-row";
+    const nm = document.createElement("span");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = `${model.name}${model.cardSlots > 0 ? ` [${model.cardSlots}]` : ""}`;
+    titleRow.append(nm);
+    const catBadge = document.createElement("span");
+    catBadge.className = `pq-loc-badge${model.category === "card" ? " is-accent" : ""}`;
+    catBadge.textContent = model.categoryLabel;
+    titleRow.append(catBadge);
+
+    const sub = document.createElement("div");
+    sub.className = "pq-map-detail-meta";
+    const subParts = [`#${model.id}`, `重量 ${model.weight}`];
+    if (model.noSell) subParts.push("不可販售");
+    else subParts.push(`賣店 ${model.sell.toLocaleString()} z`);
+    if (model.noTrade) subParts.push("不可交易");
+    sub.textContent = subParts.join(" · ");
+    info.append(titleRow, sub);
+    head.append(icoWrap, info);
+    detail.append(head);
+
+    if (model.desc) {
+      const descBox = document.createElement("div");
+      descBox.className = "pq-item-desc";
+      descBox.textContent = model.desc;
+      detail.append(descBox);
+    }
+
+    // Structured specs
+    const specs = [];
+    if (model.slotLabels.length) specs.push(["裝備位置", model.slotLabels.join(" / ")]);
+    if (model.weaponTypeLabel) specs.push(["武器類型", model.weaponTypeLabel]);
+    if (model.slotTypeLabel) specs.push(["鑲嵌位置", model.slotTypeLabel]);
+    if (model.atk != null && model.atk > 0) specs.push(["攻擊力", String(model.atk)]);
+    if (model.def != null && model.category === "equipment") specs.push(["防禦力", String(model.def)]);
+    if (model.wLv > 0) specs.push(["武器等級", `Lv.${model.wLv}`]);
+    if (model.eleLabel) specs.push(["屬性", model.eleLabel]);
+    if (model.equipLv > 0) specs.push(["裝備等級", `Lv.${model.equipLv} 以上`]);
+    if (model.useLv > 0) specs.push(["使用等級", `Lv.${model.useLv} 以上`]);
+    if (model.category === "equipment") specs.push(["插槽 / 精煉", `${model.cardSlots} 洞 · ${model.refineable ? "可精煉" : "不可精煉"}`]);
+    if (model.jobsLabel) specs.push(["可裝備職業", model.jobsLabel]);
+    if (model.buy > 0) specs.push(["商店買價", `${model.buy.toLocaleString()} Zeny`]);
+
+    if (specs.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = "道具規格";
+      const tbl = document.createElement("div");
+      tbl.className = "pq-spec-list";
+      for (const [k, v] of specs) {
+        const row = document.createElement("div");
+        row.className = "pq-spec-row";
+        const rk = document.createElement("span");
+        rk.className = "pq-spec-k";
+        rk.textContent = k;
+        const rv = document.createElement("span");
+        rv.className = "pq-spec-v";
+        rv.textContent = v;
+        row.append(rk, rv);
+        tbl.append(row);
+      }
+      sec.append(st, tbl);
+      detail.append(sec);
+    }
+
+    // Drop sources (clickable -> opens Monster Detail!)
+    if (model.sources.length) {
+      const sec = document.createElement("div");
+      sec.className = "pq-map-detail-sec";
+      const st = document.createElement("div");
+      st.className = "pq-map-detail-sec-title";
+      st.textContent = `掉落來源（${model.sources.length} 隻怪物，點選看怪物）`;
+      const ul = document.createElement("div");
+      ul.className = "pq-entity-list";
+      for (const src of model.sources.slice(0, 30)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pq-entity-row";
+        btn.title = "點擊查看怪物詳細資訊";
+        const l = document.createElement("div");
+        l.className = "pq-entity-row-col";
+        const nmLine = document.createElement("span");
+        nmLine.className = "pq-entity-row-name";
+        nmLine.textContent = `${src.monsterKind === "mvp" ? "[MVP] " : src.monsterKind === "boss" ? "[Boss] " : ""}${src.monsterName} Lv.${src.monsterLv}`;
+        l.append(nmLine);
+        if (src.maps.length) {
+          const mapLine = document.createElement("span");
+          mapLine.className = "pq-entity-row-sub";
+          mapLine.textContent = src.maps.slice(0, 2).map((m) => m.name).join("、") + (src.maps.length > 2 ? ` 等 ${src.maps.length} 張` : "");
+          l.append(mapLine);
+        }
+        const r = document.createElement("span");
+        r.className = "pq-entity-row-r";
+        r.textContent = `${src.isMvpDrop ? "MVP " : ""}${src.rateText}`;
+        btn.append(l, r);
+        btn.addEventListener("click", () => pushDetailView({ type: "monster", id: src.monsterId }));
+        ul.append(btn);
+      }
+      sec.append(st, ul);
+      detail.append(sec);
+    }
+  }
+
+  function renderActiveDetail() {
+    const entry = state.mapEntryById.get(state.modal.selectedId) || null;
+    renderMapModalDetail(entry);
+  }
+
+  function renderMapModalDetail(entry) {
+    const detail = state.modal.detailEl;
+    if (!detail) return;
+    const renderSeq = ++state.modal.detailRenderSeq;
+    const topView = state.modal.detailStack[state.modal.detailStack.length - 1] || null;
+    if (topView?.type === "monster") {
+      renderMonsterDetailInto(detail, topView.id, entry, renderSeq);
+      return;
+    }
+    if (topView?.type === "item") {
+      renderItemDetailInto(detail, topView.id, entry, renderSeq);
+      return;
+    }
+
+    detail.replaceChildren();
+    const curMapId = String(state.snapshot?.mapId || "");
+    const dead = state.snapshot?.activity === "dead";
+
+    if (!entry) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = state.mapEntries.length === 0
+        ? "正在載入地圖目錄…"
+        : "請從左側選擇一張地圖查看怪物、掉落與傳送費。";
+      detail.append(emp);
+      if (state.modal.footInfoEl) state.modal.footInfoEl.textContent = "雙擊地圖或按 Enter 可直接前往";
+      if (state.modal.goBtnEl) {
+        state.modal.goBtnEl.disabled = true;
+        state.modal.goBtnEl.textContent = "立即前往";
+      }
+      return;
+    }
+
+    const feeInfo = computeMapWarpFee(entry, state.snapshot);
+    const pop = state.population[entry.id];
+    const isHere = entry.id === curMapId;
+
+    const head = document.createElement("div");
+    head.className = "pq-map-detail-head";
+    const nm = document.createElement("div");
+    nm.className = "pq-map-detail-name";
+    nm.textContent = entry.name;
+    const meta = document.createElement("div");
+    meta.className = "pq-map-detail-meta";
+    const metaParts = [
+      entry.region,
+      entry.id,
+      entry.isTown ? "城鎮" : (entry.maxLv ? `Lv.${entry.minLv === entry.maxLv ? entry.maxLv : `${entry.minLv}~${entry.maxLv}`}` : "安全區"),
+    ];
+    if (pop && pop[0] > 0) metaParts.push(`${pop[0]}人${pop[1] > 0 ? `（${pop[1]}在線）` : ""}`);
+    meta.textContent = metaParts.join(" · ");
+    head.append(nm, meta);
+    detail.append(head);
+
+    // Map preview image (directly above 傳送費用)
+    const thumbBox = document.createElement("figure");
+    thumbBox.className = "pq-map-thumb-box";
+    thumbBox.setAttribute("data-pq-map-thumb", "1");
+    thumbBox.hidden = true;
+    const thumbImg = document.createElement("img");
+    thumbImg.className = "pq-map-thumb-img";
+    thumbImg.alt = entry.name;
+    thumbImg.decoding = "async";
+    thumbImg.title = "點擊放大／還原地圖預覽";
+    thumbImg.addEventListener("click", () => {
+      thumbBox.classList.toggle("is-zoomed");
+    });
+    thumbImg.addEventListener("error", () => {
+      thumbBox.hidden = true;
+    });
+    const thumbCap = document.createElement("figcaption");
+    thumbCap.className = "pq-map-thumb-cap";
+    thumbCap.hidden = true;
+    thumbBox.append(thumbImg, thumbCap);
+    detail.append(thumbBox);
+
+    const applyThumb = (thumb) => {
+      if (!thumb || !thumb.url) {
+        thumbBox.hidden = true;
+        return;
+      }
+      thumbBox.classList.toggle("is-scene", Boolean(thumb.isScene));
+      thumbImg.src = thumb.url;
+      if (thumb.isScene) {
+        thumbCap.textContent = "場景預覽（無小地圖）";
+        thumbCap.hidden = false;
+      } else {
+        thumbCap.textContent = "";
+        thumbCap.hidden = true;
+      }
+      thumbBox.hidden = false;
+    };
+
+    if (state.thumbUrlCache.has(entry.id)) {
+      applyThumb(state.thumbUrlCache.get(entry.id));
+    } else {
+      void resolveMapThumbUrl(entry.id).then((thumb) => {
+        if (!state.modal.open || state.modal.detailRenderSeq !== renderSeq || !thumbBox.isConnected) return;
+        applyThumb(thumb);
+      });
+    }
+
+    // Cost block
+    const costSec = document.createElement("div");
+    costSec.className = "pq-map-detail-sec";
+    const costTitle = document.createElement("div");
+    costTitle.className = "pq-map-detail-sec-title";
+    costTitle.textContent = "傳送費用";
+    const costVal = document.createElement("div");
+    costVal.className = `pq-map-fee${feeInfo.portalReady ? " is-portal" : feeInfo.fee <= 0 ? " is-free" : feeInfo.shortZeny > 0 ? " is-short" : ""}`;
+    costVal.textContent = isHere
+      ? "目前已在此地圖"
+      : feeInfo.portalReady
+        ? "使用傳送之陣（消耗藍色魔力礦石 ×1，免 Zeny）"
+        : feeInfo.fee <= 0
+          ? feeInfo.label
+          : feeInfo.shortZeny > 0
+            ? `${feeInfo.fee.toLocaleString()} Zeny（身上不足，還差 ${feeInfo.shortZeny.toLocaleString()} z）`
+            : `${feeInfo.fee.toLocaleString()} Zeny`;
+    costSec.append(costTitle, costVal);
+    detail.append(costSec);
+
+    // Monsters (clickable chips -> Monster Detail!)
+    if (entry.monsters.length > 0) {
+      const monSec = document.createElement("div");
+      monSec.className = "pq-map-detail-sec";
+      const monTitle = document.createElement("div");
+      monTitle.className = "pq-map-detail-sec-title";
+      monTitle.textContent = `出沒怪物（${entry.monsters.length} 種，點選看詳情）`;
+      const wrap = document.createElement("div");
+      wrap.className = "pq-map-chip-wrap";
+      for (const m of entry.monsters.slice(0, 30)) {
+        const ch = document.createElement("button");
+        ch.type = "button";
+        ch.className = `pq-map-chip is-clickable${m.kind === "mvp" ? " is-mvp" : m.kind === "boss" ? " is-boss" : ""}`;
+        ch.dataset.monsterId = String(m.id);
+        ch.title = "點擊查看怪物詳細資訊與掉落";
+        ch.textContent = `${m.kind === "mvp" ? "MVP " : m.kind === "boss" ? "Boss " : ""}${m.name}${m.lv ? ` Lv.${m.lv}` : ""}`;
+        ch.addEventListener("click", () => pushDetailView({ type: "monster", id: m.id }));
+        wrap.append(ch);
+      }
+      monSec.append(monTitle, wrap);
+      detail.append(monSec);
+    }
+
+    // Notable drops (clickable chips -> Item Detail!)
+    if (entry.drops.length > 0) {
+      const dropSec = document.createElement("div");
+      dropSec.className = "pq-map-detail-sec";
+      const dropTitle = document.createElement("div");
+      dropTitle.className = "pq-map-detail-sec-title";
+      dropTitle.textContent = `主要掉落 / 卡片（${entry.drops.length} 項，點選看詳情）`;
+      const wrap = document.createElement("div");
+      wrap.className = "pq-map-chip-wrap";
+      const matchedDropIds = new Set(
+        state.modal.mode === "picker" && state.modal.query.trim()
+          ? findMatchedDrops(entry, state.modal.query).map((d) => d.id)
+          : []
+      );
+      const orderedDrops = matchedDropIds.size
+        ? [
+          ...entry.drops.filter((d) => matchedDropIds.has(d.id)),
+          ...entry.drops.filter((d) => !matchedDropIds.has(d.id)),
+        ]
+        : entry.drops;
+      const limit = (state.modal.mode === "info" || state.modal.showAllDrops)
+        ? orderedDrops.length
+        : Math.max(18, matchedDropIds.size);
+      for (const d of orderedDrops.slice(0, limit)) {
+        const ch = document.createElement("button");
+        ch.type = "button";
+        const isHit = matchedDropIds.has(d.id);
+        ch.className = `pq-map-chip is-clickable${d.isCard ? " is-card" : ""}${isHit ? " is-hit" : ""}`;
+        ch.dataset.itemId = String(d.id);
+        const rateTxt = d.rate ? formatDropRate(d.rate) : "";
+        ch.title = `點擊查看道具詳細資訊${rateTxt ? `（最高基準掉率 ${rateTxt}）` : ""}`;
+        ch.textContent = `${d.name}${rateTxt ? ` ${rateTxt}` : ""}`;
+        ch.addEventListener("click", () => pushDetailView({ type: "item", id: d.id }));
+        wrap.append(ch);
+      }
+      if (orderedDrops.length > limit) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "pq-map-chip is-clickable is-more";
+        moreBtn.textContent = `+ 展開其餘 ${orderedDrops.length - limit} 項`;
+        moreBtn.addEventListener("click", () => {
+          state.modal.showAllDrops = true;
+          renderActiveDetail();
+        });
+        wrap.append(moreBtn);
+      }
+      dropSec.append(dropTitle, wrap);
+      detail.append(dropSec);
+    }
+
+    if (state.modal.footInfoEl) {
+      state.modal.footInfoEl.textContent = isHere
+        ? "目前已經在這張地圖"
+        : dead
+          ? "死亡狀態無法傳送"
+          : "立即到達、不回復 HP/SP；戰鬥中選圖會中斷目前戰鬥";
+    }
+    if (state.modal.goBtnEl) {
+      state.modal.goBtnEl.disabled = Boolean(isHere || dead || state.busy || feeInfo.shortZeny > 0);
+      state.modal.goBtnEl.textContent = isHere ? "已在此地圖" : `立即前往「${entry.name}」`;
+    }
+  }
+
+  function renderMapModalBody() {
+    if (!state.modal.open || !state.modal.listEl) return;
+    const curMapId = String(state.snapshot?.mapId || "");
+    const quickSet = getQuickMapSet();
+
+    for (const [k, btn] of state.modal.tabBtns.entries()) {
+      btn.classList.toggle("is-active", state.modal.tab === k);
+    }
+
+    // Populate region selector once entries arrive
+    if (state.modal.regionSelEl) {
+      const regions = [...new Set(state.mapEntries.map((e) => e.region))];
+      const curOpts = state.modal.regionSelEl.options.length;
+      if (curOpts !== regions.length + 1) {
+        state.modal.regionSelEl.replaceChildren();
+        const allOpt = document.createElement("option");
+        allOpt.value = "";
+        allOpt.textContent = `全部區域 (${state.mapEntries.length})`;
+        state.modal.regionSelEl.append(allOpt);
+        for (const r of regions) {
+          const opt = document.createElement("option");
+          opt.value = r;
+          opt.textContent = r;
+          state.modal.regionSelEl.append(opt);
+        }
+      }
+      state.modal.regionSelEl.value = state.modal.region;
+    }
+
+    const filtered = filterMapPickerEntries(state.mapEntries, {
+      tab: state.modal.tab,
+      region: state.modal.region,
+      query: state.modal.query,
+      favSet: state.favMaps,
+      quickSet,
+    });
+
+    if (!filtered.some((e) => e.id === state.modal.selectedId)) {
+      const firstOther = filtered.find((e) => e.id !== curMapId) || filtered[0] || null;
+      state.modal.selectedId = firstOther ? firstOther.id : "";
+    }
+
+    const listEl = state.modal.listEl;
+    const prevScroll = listEl.scrollTop;
+    listEl.replaceChildren();
+
+    if (!filtered.length) {
+      const emp = document.createElement("div");
+      emp.className = "pq-map-empty";
+      emp.textContent = state.mapEntries.length === 0
+        ? "正在載入地圖目錄…"
+        : state.modal.tab === "quick"
+          ? "尚無常用／收藏地圖，可點地圖左側的 ☆ 加入收藏。"
+          : "找不到符合條件的地圖。";
+      listEl.append(emp);
+      renderMapModalDetail(null);
+      return;
+    }
+
+    const grouped = new Map();
+    const useFlat = Boolean(state.modal.query.trim() || state.modal.tab === "quick" || state.modal.tab === "mvp");
+    if (useFlat) {
+      const sorted = state.modal.tab === "quick"
+        ? filtered.slice().sort((a, b) => {
+          const score = (m) => (state.favMaps.has(m.id) ? 0 : m.id === state.snapshot?.saveMap ? 1 : 2);
+          return score(a) - score(b) || a.name.localeCompare(b.name, "zh-Hant");
+        })
+        : filtered;
+      grouped.set("", sorted);
+    } else {
+      for (const m of filtered) {
+        if (!grouped.has(m.region)) grouped.set(m.region, []);
+        grouped.get(m.region).push(m);
+      }
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const [regionName, rows] of grouped.entries()) {
+      if (regionName) {
+        const hd = document.createElement("div");
+        hd.className = "pq-map-region-hd";
+        const sp1 = document.createElement("span");
+        sp1.textContent = regionName;
+        const sp2 = document.createElement("span");
+        sp2.textContent = `${rows.length} 張`;
+        hd.append(sp1, sp2);
+        frag.append(hd);
+      }
+
+      for (const m of rows) {
+        const feeInfo = computeMapWarpFee(m, state.snapshot);
+        const pop = state.population[m.id];
+        const isHere = m.id === curMapId;
+        const isSelected = m.id === state.modal.selectedId;
+        const isFav = state.favMaps.has(m.id);
+
+        const row = document.createElement("div");
+        row.className = `pq-map-row${isSelected ? " is-selected" : ""}${isHere ? " is-here" : ""}`;
+        row.dataset.mapId = m.id;
+
+        const star = document.createElement("button");
+        star.type = "button";
+        star.className = `pq-map-star${isFav ? " is-fav" : ""}`;
+        star.textContent = isFav ? "★" : "☆";
+        star.title = isFav ? "取消常用收藏" : "加入常用收藏";
+        star.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleFavMap(m.id);
+        });
+
+        const main = document.createElement("div");
+        main.className = "pq-map-row-main";
+        const titleRow = document.createElement("div");
+        titleRow.className = "pq-map-row-title";
+        const nameEl = document.createElement("span");
+        nameEl.className = "pq-map-row-name";
+        nameEl.textContent = m.name;
+        titleRow.append(nameEl);
+        if (isHere) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-accent";
+          b.textContent = "在此";
+          titleRow.append(b);
+        }
+        if (m.hasMvp) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-danger";
+          b.textContent = "MVP";
+          b.title = m.mvpNames.join("、");
+          titleRow.append(b);
+        }
+        if (feeInfo.isMemo) {
+          const b = document.createElement("span");
+          b.className = "pq-loc-badge is-accent";
+          b.textContent = "陣";
+          b.title = "已記錄在傳送之陣";
+          titleRow.append(b);
+        }
+
+        const sub = document.createElement("div");
+        sub.className = "pq-map-row-sub";
+        const subParts = [];
+        if (useFlat && m.region) subParts.push(m.region);
+        if (m.isTown) subParts.push("城鎮");
+        else if (m.maxLv) subParts.push(`Lv.${m.minLv === m.maxLv ? m.maxLv : `${m.minLv}~${m.maxLv}`}`);
+        if (m.mvpNames.length) subParts.push(m.mvpNames.slice(0, 2).join("、"));
+        sub.textContent = subParts.join(" · ");
+        main.append(titleRow, sub);
+        if (state.modal.query.trim()) {
+          const dropHits = findMatchedDrops(m, state.modal.query);
+          if (dropHits.length > 0) {
+            const dh = document.createElement("div");
+            dh.className = "pq-map-row-drop-hit";
+            dh.textContent = `掉落：${dropHits.slice(0, 2).map((d) => `${d.name}${d.rate ? ` ${formatDropRate(d.rate)}` : ""}`).join("、")}${dropHits.length > 2 ? ` 等 ${dropHits.length} 項` : ""}`;
+            main.append(dh);
+          }
+        }
+
+        const right = document.createElement("div");
+        right.className = "pq-map-row-right";
+        const feeEl = document.createElement("span");
+        feeEl.className = `pq-map-fee${feeInfo.portalReady ? " is-portal" : feeInfo.fee <= 0 ? " is-free" : feeInfo.shortZeny > 0 ? " is-short" : ""}`;
+        feeEl.textContent = isHere ? "—" : feeInfo.label;
+        right.append(feeEl);
+        if (pop && pop[0] > 0) {
+          const popEl = document.createElement("span");
+          popEl.className = "pq-map-pop";
+          popEl.textContent = `${pop[0]}人`;
+          if (pop[1] > 0) {
+            const onSp = document.createElement("span");
+            onSp.className = "pq-map-pop-on";
+            onSp.textContent = `(${pop[1]})`;
+            popEl.append(onSp);
+          }
+          right.append(popEl);
+        }
+
+        row.append(star, main, right);
+        row.addEventListener("click", () => {
+          state.modal.selectedId = m.id;
+          state.modal.detailStack = [];
+          state.modal.showAllDrops = false;
+          for (const el of listEl.querySelectorAll(".pq-map-row.is-selected")) el.classList.remove("is-selected");
+          row.classList.add("is-selected");
+          renderMapModalDetail(m);
+        });
+        row.addEventListener("dblclick", () => void executeModalWarp(m));
+        frag.append(row);
+      }
+    }
+
+    listEl.append(frag);
+    listEl.scrollTop = prevScroll;
+    renderMapModalDetail(state.mapEntryById.get(state.modal.selectedId) || null);
+  }
+
+  function renderMapInfoBody() {
+    if (!state.modal.open || state.modal.mode !== "info") return;
+    renderActiveDetail();
+  }
+
+  function openMapInfoModal(mapId) {
+    const targetId = String(mapId || state.snapshot?.mapId || "").trim();
+    if (state.modal.open) closeMapModal();
+    state.modal.open = true;
+    state.modal.mode = "info";
+    state.modal.selectedId = targetId;
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = true;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "pq-map-modal-backdrop";
+    backdrop.setAttribute("data-pq-map-modal", "1");
+    backdrop.setAttribute("data-pq-map-info-modal", "1");
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeMapModal();
+    });
+
+    const dialog = document.createElement("div");
+    dialog.className = "pq-map-modal is-info-mode";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "地圖資訊");
+
+    const head = document.createElement("div");
+    head.className = "pq-map-modal-head";
+    const headL = document.createElement("div");
+    headL.className = "pq-map-modal-head-l";
+    const title = document.createElement("span");
+    title.className = "pq-map-modal-title";
+    title.textContent = "地圖資訊";
+    headL.append(title);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pq-map-modal-close";
+    closeBtn.textContent = "關閉 ✕";
+    closeBtn.addEventListener("click", closeMapModal);
+    head.append(headL, closeBtn);
+
+    const detailPane = document.createElement("div");
+    detailPane.className = "pq-map-detail-pane is-full";
+
+    const foot = document.createElement("div");
+    foot.className = "pq-map-modal-foot";
+    const footInfo = document.createElement("span");
+    footInfo.className = "pq-map-foot-info";
+    const footActs = document.createElement("div");
+    footActs.className = "pq-map-foot-acts";
+
+    const switchBtn = document.createElement("button");
+    switchBtn.type = "button";
+    switchBtn.className = "pq-loc-mini-btn";
+    switchBtn.textContent = "切換其他地圖";
+    switchBtn.addEventListener("click", () => {
+      closeMapModal();
+      openMapModal();
+    });
+
+    const goBtn = document.createElement("button");
+    goBtn.type = "button";
+    goBtn.className = "pq-map-go-btn";
+    goBtn.textContent = "已在此地圖";
+    goBtn.disabled = true;
+    goBtn.addEventListener("click", () => {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel) void executeModalWarp(sel);
+    });
+
+    footActs.append(switchBtn, goBtn);
+    foot.append(footInfo, footActs);
+    dialog.append(head, detailPane, foot);
+    backdrop.append(dialog);
+    document.body.append(backdrop);
+
+    state.modal.backdropEl = backdrop;
+    state.modal.listEl = null;
+    state.modal.detailEl = detailPane;
+    state.modal.footInfoEl = footInfo;
+    state.modal.goBtnEl = goBtn;
+    state.modal.regionSelEl = null;
+    state.modal.searchEl = null;
+
+    document.addEventListener("keydown", onModalKeyDown, true);
+    void loadMapCatalog({ force: state.mapEntries.length === 0 });
+    void ensureDetailCatalogs();
+    void refreshMapPopulation();
+    renderMapInfoBody();
+  }
+
+  function openMapModal() {
+    if (state.modal.open && state.modal.mode === "picker") {
+      closeMapModal();
+      return;
+    }
+    if (state.modal.open) closeMapModal();
+    state.modal.open = true;
+    state.modal.mode = "picker";
+    state.modal.query = "";
+    state.modal.selectedId = "";
+    state.modal.detailStack = [];
+    state.modal.showAllDrops = false;
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "pq-map-modal-backdrop";
+    backdrop.setAttribute("data-pq-map-modal", "1");
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeMapModal();
+    });
+
+    const dialog = document.createElement("div");
+    dialog.className = "pq-map-modal";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "選擇前往地圖");
+
+    const head = document.createElement("div");
+    head.className = "pq-map-modal-head";
+    const headL = document.createElement("div");
+    headL.className = "pq-map-modal-head-l";
+    const title = document.createElement("span");
+    title.className = "pq-map-modal-title";
+    title.textContent = "選擇前往地圖";
+    const curBadge = document.createElement("span");
+    curBadge.className = "pq-loc-badge is-accent";
+    const curMapId = String(state.snapshot?.mapId || "");
+    curBadge.textContent = curMapId ? `目前：${mapNameOf(curMapId)}` : "快速選圖";
+    headL.append(title, curBadge);
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pq-map-modal-close";
+    closeBtn.textContent = "關閉 ✕";
+    closeBtn.addEventListener("click", closeMapModal);
+    head.append(headL, closeBtn);
+
+    const controls = document.createElement("div");
+    controls.className = "pq-map-modal-controls";
+    const searchRow = document.createElement("div");
+    searchRow.className = "pq-map-search-row";
+    const searchIn = document.createElement("input");
+    searchIn.type = "search";
+    searchIn.className = "pq-map-search-in";
+    searchIn.placeholder = "搜尋地圖、區域、怪物或掉落物（例如：巴風特、深淵騎士卡片、神之金屬）…";
+    searchIn.addEventListener("input", () => {
+      state.modal.query = searchIn.value;
+      renderMapModalBody();
+    });
+    searchRow.append(searchIn);
+
+    const tabsRow = document.createElement("div");
+    tabsRow.className = "pq-map-tabs";
+    state.modal.tabBtns.clear();
+    const TAB_DEFS = [
+      ["all", "全部"],
+      ["quick", "★ 常用"],
+      ["town", "城鎮"],
+      ["hunt", "練功／地城"],
+      ["mvp", "有 MVP"],
+    ];
+    for (const [id, lbl] of TAB_DEFS) {
+      const tb = document.createElement("button");
+      tb.type = "button";
+      tb.className = `pq-map-tab${state.modal.tab === id ? " is-active" : ""}`;
+      tb.textContent = lbl;
+      tb.addEventListener("click", () => {
+        state.modal.tab = id;
+        renderMapModalBody();
+      });
+      state.modal.tabBtns.set(id, tb);
+      tabsRow.append(tb);
+    }
+
+    const regionSel = document.createElement("select");
+    regionSel.className = "pq-map-region-select";
+    regionSel.setAttribute("aria-label", "篩選區域");
+    regionSel.addEventListener("change", () => {
+      state.modal.region = regionSel.value;
+      renderMapModalBody();
+    });
+    tabsRow.append(regionSel);
+    controls.append(searchRow, tabsRow);
+
+    const body = document.createElement("div");
+    body.className = "pq-map-modal-body";
+    const listPane = document.createElement("div");
+    listPane.className = "pq-map-list-pane";
+    const detailPane = document.createElement("div");
+    detailPane.className = "pq-map-detail-pane";
+    body.append(listPane, detailPane);
+
+    const foot = document.createElement("div");
+    foot.className = "pq-map-modal-foot";
+    const footInfo = document.createElement("span");
+    footInfo.className = "pq-map-foot-info";
+    const footActs = document.createElement("div");
+    footActs.className = "pq-map-foot-acts";
+
+    const nativeFallbackBtn = document.createElement("button");
+    nativeFallbackBtn.type = "button";
+    nativeFallbackBtn.className = "pq-loc-mini-btn";
+    nativeFallbackBtn.textContent = "原版選圖";
+    nativeFallbackBtn.title = "改用遊戲原生側欄選圖器";
+    nativeFallbackBtn.addEventListener("click", () => {
+      closeMapModal();
+      const liveBtn = state.shell?.latestActions?.picker;
+      if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+    });
+
+    const goBtn = document.createElement("button");
+    goBtn.type = "button";
+    goBtn.className = "pq-map-go-btn";
+    goBtn.textContent = "立即前往";
+    goBtn.disabled = true;
+    goBtn.addEventListener("click", () => {
+      const sel = state.mapEntryById.get(state.modal.selectedId);
+      if (sel) void executeModalWarp(sel);
+    });
+    footActs.append(nativeFallbackBtn, goBtn);
+    foot.append(footInfo, footActs);
+
+    dialog.append(head, controls, body, foot);
+    backdrop.append(dialog);
+    document.body.append(backdrop);
+
+    state.modal.backdropEl = backdrop;
+    state.modal.listEl = listPane;
+    state.modal.detailEl = detailPane;
+    state.modal.footInfoEl = footInfo;
+    state.modal.goBtnEl = goBtn;
+    state.modal.regionSelEl = regionSel;
+    state.modal.searchEl = searchIn;
+
+    document.addEventListener("keydown", onModalKeyDown, true);
+    void loadMapCatalog({ force: state.mapEntries.length === 0 });
+    void ensureDetailCatalogs();
+    void refreshMapPopulation();
+    renderMapModalBody();
+    requestAnimationFrame(() => searchIn.focus());
+  }
+
+  // Extract structured data from hidden native React children (never mutates React nodes!)
+  function readNativeBodyData(bodyEl) {
+    const out = {
+      mapName: "",
+      saveName: "",
+      nativeMemoEl: null,
+      memoHeader: "",
+      memoHint: "",
+      memoSlots: [],
+      actionButtons: { setSave: null, goSave: null, drops: null, picker: null },
+      pickerOpen: false,
+      pickerDrawerEl: null,
+      nativeRotEl: null,
+      rotStatus: "",
+      rotItems: [],
+      mvpLastKill: [],
+      bossRows: [],
+      eventLines: [],
+      ratesText: "",
+      activityText: "",
+      targetText: "",
+      targetBarText: "",
+      alerts: [],
+      ailments: [],
+      buffLines: [],
+    };
+
+    for (const child of bodyEl.children) {
+      if (child.hasAttribute?.("data-pq-loc-shell")) continue;
+
+      if (isNativeMapPickerDrawer(child)) {
+        out.pickerDrawerEl = child;
+        continue;
+      }
+
+      const aria = child.getAttribute?.("aria-label") || "";
+      if (aria === "地圖輪替") {
+        out.nativeRotEl = child;
+        const spans = child.querySelectorAll(":scope > div > span");
+        out.rotStatus = (spans?.[1]?.textContent || "").trim();
+        const liEls = [...child.querySelectorAll("details ul > li")];
+        out.rotItems = liEls.map((li, idx) => {
+          const rawName = (li.querySelector(":scope > span")?.textContent || "").trim();
+          const isCurrent = rawName.endsWith("（目前）");
+          const label = rawName.replace(/（目前）$/, "").trim();
+          const mvpLines = [...li.querySelectorAll("div > div")].map((d) => (d.textContent || "").trim()).filter(Boolean);
+          return { index: idx, label, isCurrent, mvpLines };
+        });
+        continue;
+      }
+      if (aria === "MVP 最後一次擊殺") {
+        out.mvpLastKill = [...child.querySelectorAll("li")].map((li) => (li.textContent || "").trim()).filter(Boolean);
+        continue;
+      }
+      if (aria === "眼前的 Boss 血量") {
+        out.bossRows = [...child.querySelectorAll("li")].map((li) => {
+          const spans = li.querySelectorAll(":scope > div:first-child > span");
+          const bar = li.querySelector('[role="progressbar"]');
+          const now = Number(bar?.getAttribute("aria-valuenow") || 0);
+          const max = Number(bar?.getAttribute("aria-valuemax") || 1);
+          const left = (spans[0]?.textContent || "").trim();
+          return {
+            isMvp: left.startsWith("MVP"),
+            label: left,
+            hpText: (spans[1]?.textContent || "").trim(),
+            pct: max > 0 ? Math.max(0, Math.min(100, (now / max) * 100)) : 0,
+          };
+        });
+        continue;
+      }
+
+      const txt = (child.textContent || "").trim();
+      if (!txt) continue;
+
+      // WarpMemoRow
+      const firstChildText = (child.querySelector?.(":scope > div")?.textContent || txt).trim();
+      if (firstChildText.startsWith("傳送之陣：") || firstChildText.startsWith("傳送之陣:")) {
+        out.nativeMemoEl = child;
+        out.memoHeader = firstChildText;
+        out.memoHint = (child.querySelector(":scope > p")?.textContent || "").trim();
+        const rows = [...child.querySelectorAll(":scope > div.flex")];
+        out.memoSlots = rows.map((rowEl, idx) => {
+          const raw = (rowEl.querySelector("span")?.textContent || "").trim();
+          const lbl = raw.replace(/^第\s*\d+\s*格[:：]\s*/, "").trim();
+          const btns = [...rowEl.querySelectorAll("button")];
+          return {
+            index: idx,
+            label: lbl === "（空）" ? "" : lbl,
+            recordBtn: btns.find((b) => (b.textContent || "").trim() === "記錄這裡") || null,
+            clearBtn: btns.find((b) => (b.textContent || "").trim() === "清掉") || null,
+          };
+        });
+        continue;
+      }
+
+      // Action button bar
+      const btns = [...(child.querySelectorAll?.("button") || [])];
+      if (btns.some((b) => /^(?:前往其他地圖|收起)$/.test((b.textContent || "").trim()))) {
+        for (const b of btns) {
+          const bt = (b.textContent || "").trim();
+          if (bt === "設為儲存點") out.actionButtons.setSave = b;
+          else if (bt === "回儲存點") out.actionButtons.goSave = b;
+          else if (bt === "這張地圖會掉什麼") out.actionButtons.drops = b;
+          else if (bt === "前往其他地圖" || bt === "收起") {
+            out.actionButtons.picker = b;
+            out.pickerOpen = bt === "收起" || b.getAttribute("aria-expanded") === "true";
+          }
+        }
+        continue;
+      }
+
+      // BuffList
+      if (txt.startsWith("目前增益")) {
+        const divs = [...child.querySelectorAll(":scope > div")].slice(1);
+        out.buffLines = divs.map((d) => (d.textContent || "").trim()).filter((t) => t && t !== "（沒有）");
+        continue;
+      }
+
+      // Key-value rows (地圖 / 儲存點 / 活動倍率 / 行動 / 目標)
+      const directChildren = [...child.children];
+      if (directChildren.length === 2) {
+        const k = (directChildren[0].textContent || "").trim();
+        const v = (directChildren[1].textContent || "").trim();
+        if (k === "地圖") { out.mapName = v; continue; }
+        if (k === "儲存點") { out.saveName = v; continue; }
+        if (k === "活動倍率") { out.ratesText = v; continue; }
+        if (k === "行動") { out.activityText = v; continue; }
+        if (k === "目標") { out.targetText = v; continue; }
+      }
+
+      // Target HP Bar
+      if (child.getAttribute?.("role") === "meter" || child.classList?.contains("bar")) {
+        out.targetBarText = txt;
+        continue;
+      }
+
+      // Danger alerts & ailments
+      if (txt.startsWith("⚠")) {
+        if (txt.includes("被圍攻") || txt.includes("隻怪物正在攻擊")) {
+          out.alerts.push(txt);
+        } else {
+          const lines = [...child.querySelectorAll(":scope > div")].map((d) => (d.textContent || "").trim()).filter(Boolean);
+          out.ailments.push(...(lines.length ? lines : [txt]));
+        }
+        continue;
+      }
+
+      // Any other event line (KillEventLine / SockEventLine)
+      if (txt.length <= 140) {
+        out.eventLines.push(txt);
+      }
+    }
+
+    return out;
+  }
+
+  function createShell() {
+    const rootEl = document.createElement("div");
+    rootEl.className = "pq-loc-shell";
+    rootEl.setAttribute("data-pq-loc-shell", "1");
+
+    // Section 1: Location Hero Card
+    const heroCard = document.createElement("div");
+    heroCard.className = "pq-loc-card";
+    const heroTop = document.createElement("div");
+    heroTop.className = "pq-loc-hero-top";
+    const curMapEl = document.createElement("button");
+    curMapEl.type = "button";
+    curMapEl.className = "pq-loc-cur-map";
+    curMapEl.addEventListener("click", () => {
+      const mid = String(state.snapshot?.mapId || state.mapIdByName.get((curMapEl.textContent || "").trim()) || "");
+      if (mid) openMapInfoModal(mid);
+    });
+    const activityPillEl = document.createElement("span");
+    activityPillEl.className = "pq-loc-badge is-accent";
+    heroTop.append(curMapEl, activityPillEl);
+
+    const saveRow = document.createElement("div");
+    saveRow.className = "pq-loc-save-row";
+    const saveNameEl = document.createElement("span");
+    saveNameEl.className = "pq-loc-save-name";
+    saveRow.append(saveNameEl);
+
+    const actsBar = document.createElement("div");
+    actsBar.className = "pq-loc-quick-acts";
+
+    const feedbackEl = document.createElement("div");
+    feedbackEl.className = "pq-loc-feedback";
+    feedbackEl.hidden = true;
+
+    heroCard.append(heroTop, saveRow, actsBar, feedbackEl);
+
+    // Section 2: Warp Portal Card
+    const memoCard = document.createElement("div");
+    memoCard.className = "pq-loc-card";
+    memoCard.hidden = true;
+
+    // Section 3: Map Rotation + MVP List Card (persistent header + scrollable list)
+    const rotCard = document.createElement("div");
+    rotCard.className = "pq-loc-card";
+    rotCard.hidden = true;
+
+    const rotHead = document.createElement("div");
+    rotHead.className = "pq-loc-head";
+    const rotHeadL = document.createElement("div");
+    rotHeadL.className = "pq-loc-head-left";
+    const rotTitle = document.createElement("span");
+    rotTitle.className = "pq-loc-head-title";
+    rotTitle.textContent = "地圖輪替";
+    const rotStopsPill = document.createElement("span");
+    rotStopsPill.className = "pq-loc-badge";
+    rotHeadL.append(rotTitle, rotStopsPill);
+    const rotStatusPill = document.createElement("span");
+    rotStatusPill.className = "pq-loc-badge is-accent";
+    rotHead.append(rotHeadL, rotStatusPill);
+
+    const rotBannerEl = document.createElement("div");
+    rotBannerEl.className = "pq-loc-rot-banner";
+    rotBannerEl.hidden = true;
+
+    const rotNextRow = document.createElement("div");
+    rotNextRow.className = "pq-loc-rot-status";
+    const rotNextLbl = document.createElement("span");
+    rotNextLbl.textContent = "下一張";
+    const rotNextBtn = document.createElement("button");
+    rotNextBtn.type = "button";
+    rotNextBtn.className = "pq-loc-rot-next";
+    rotNextRow.append(rotNextLbl, rotNextBtn);
+
+    const mvpBar = document.createElement("div");
+    mvpBar.className = "pq-loc-mvp-bar";
+    const mvpToggleBtn = document.createElement("button");
+    mvpToggleBtn.type = "button";
+    mvpToggleBtn.className = "pq-loc-mvp-toggle";
+    mvpToggleBtn.addEventListener("click", () => {
+      state.mvpOpen = !state.mvpOpen;
+      try { localStorage.setItem(LS_MVP_OPEN_KEY, state.mvpOpen ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    const mvpSummary = document.createElement("div");
+    mvpSummary.className = "pq-loc-mvp-summary";
+    const aliveBadge = document.createElement("span");
+    aliveBadge.className = "pq-loc-badge is-ok";
+    const respawnBadge = document.createElement("span");
+    respawnBadge.className = "pq-loc-badge is-warn";
+    const aliveFilterBtn = document.createElement("button");
+    aliveFilterBtn.type = "button";
+    aliveFilterBtn.className = "pq-loc-mini-btn";
+    aliveFilterBtn.textContent = "只看活著";
+    aliveFilterBtn.addEventListener("click", () => {
+      state.mvpAliveOnly = !state.mvpAliveOnly;
+      try { localStorage.setItem(LS_MVP_ALIVE_ONLY_KEY, state.mvpAliveOnly ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    mvpSummary.append(aliveBadge, respawnBadge, aliveFilterBtn);
+    mvpBar.append(mvpToggleBtn, mvpSummary);
+
+    const mvpListEl = document.createElement("div");
+    mvpListEl.className = "pq-loc-mvp-list";
+
+    rotCard.append(rotHead, rotBannerEl, rotNextRow, mvpBar, mvpListEl);
+
+    // Section 4: Combat & Target Card (in-place HP bar updates -> zero flicker!)
+    const combatCard = document.createElement("div");
+    combatCard.className = "pq-loc-card";
+    const combatHead = document.createElement("div");
+    combatHead.className = "pq-loc-head";
+    const combatTitle = document.createElement("span");
+    combatTitle.className = "pq-loc-head-title";
+    combatTitle.textContent = "戰況與目標";
+    const ratesBadge = document.createElement("span");
+    ratesBadge.className = "pq-loc-badge is-warn";
+    ratesBadge.hidden = true;
+    combatHead.append(combatTitle, ratesBadge);
+
+    const alertsHost = document.createElement("div");
+    alertsHost.style.display = "grid";
+    alertsHost.style.gap = "3px";
+    alertsHost.hidden = true;
+
+    const bossHost = document.createElement("div");
+    bossHost.className = "pq-loc-boss-list";
+    bossHost.hidden = true;
+
+    const targetBlock = document.createElement("div");
+    targetBlock.className = "pq-loc-target-block";
+    const targetTop = document.createElement("div");
+    targetTop.className = "pq-loc-target-top";
+    const targetNameEl = document.createElement("span");
+    targetNameEl.className = "pq-loc-target-name";
+    const targetHpTextEl = document.createElement("span");
+    targetHpTextEl.className = "pq-loc-target-hp-text";
+    targetTop.append(targetNameEl, targetHpTextEl);
+    const targetTrack = document.createElement("div");
+    targetTrack.className = "pq-loc-bar-track";
+    const targetFill = document.createElement("div");
+    targetFill.className = "pq-loc-bar-fill";
+    targetTrack.append(targetFill);
+    targetBlock.append(targetTop, targetTrack);
+
+    const noticesHost = document.createElement("div");
+    noticesHost.style.display = "grid";
+    noticesHost.style.gap = "3px";
+    noticesHost.hidden = true;
+
+    combatCard.append(combatHead, alertsHost, bossHost, targetBlock, noticesHost);
+
+    // Section 5: Buffs Card (collapsible, signature-diffed)
+    const buffCard = document.createElement("div");
+    buffCard.className = "pq-loc-card";
+    const buffHead = document.createElement("div");
+    buffHead.className = "pq-loc-head";
+    const buffToggleBtn = document.createElement("button");
+    buffToggleBtn.type = "button";
+    buffToggleBtn.className = "pq-loc-mvp-toggle";
+    buffToggleBtn.addEventListener("click", () => {
+      state.buffOpen = !state.buffOpen;
+      try { localStorage.setItem(LS_BUFF_OPEN_KEY, state.buffOpen ? "1" : "0"); } catch {}
+      scheduleSync();
+    });
+    const buffCountPill = document.createElement("span");
+    buffCountPill.className = "pq-loc-badge";
+    buffHead.append(buffToggleBtn, buffCountPill);
+    const buffListEl = document.createElement("div");
+    buffListEl.className = "pq-loc-buff-list";
+    buffCard.append(buffHead, buffListEl);
+
+    rootEl.append(heroCard, memoCard, rotCard, combatCard, buffCard);
+
+    return {
+      rootEl,
+      curMapEl,
+      activityPillEl,
+      saveNameEl,
+      actsBar,
+      feedbackEl,
+      memoCard,
+      rotCard,
+      rotStopsPill,
+      rotStatusPill,
+      rotBannerEl,
+      rotNextRow,
+      rotNextBtn,
+      mvpBar,
+      mvpToggleBtn,
+      aliveBadge,
+      respawnBadge,
+      aliveFilterBtn,
+      mvpListEl,
+      combatCard,
+      ratesBadge,
+      alertsHost,
+      bossHost,
+      targetNameEl,
+      targetHpTextEl,
+      targetTrack,
+      targetFill,
+      noticesHost,
+      buffCard,
+      buffToggleBtn,
+      buffCountPill,
+      buffListEl,
+      nextMapTarget: { id: "", label: "" },
+      latestActions: {},
+      latestMemoSlots: [],
+    };
+  }
+
+  function updateShell(shell, data) {
+    shell.latestActions = data.actionButtons;
+    shell.latestMemoSlots = data.memoSlots;
+    const snap = state.snapshot;
+    const curMapId = String(snap?.mapId || "");
+    const dead = snap?.activity === "dead";
+
+    // --- 1. Hero Header (in-place text updates, buttons rebuilt ONLY if availability changes) ---
+    const curMapName = data.mapName || (curMapId ? mapNameOf(curMapId) : "—");
+    if (shell.curMapEl.textContent !== curMapName) {
+      shell.curMapEl.textContent = curMapName;
+      shell.curMapEl.title = curMapName && curMapName !== "—"
+        ? `${curMapName}（點擊查看地圖資訊、怪物與掉落）`
+        : "";
+    }
+    const actText = data.activityText || (dead ? "死亡" : "—");
+    if (shell.activityPillEl.textContent !== actText) {
+      shell.activityPillEl.textContent = actText;
+      shell.activityPillEl.className = `pq-loc-badge${dead ? " is-danger" : actText.includes("停止") ? "" : " is-accent"}`;
+    }
+    const saveText = `儲存點：${data.saveName || "—"}`;
+    if (shell.saveNameEl.textContent !== saveText) {
+      shell.saveNameEl.textContent = saveText;
+      shell.saveNameEl.title = data.saveName || "";
+    }
+
+    const actsSig = [
+      Boolean(data.actionButtons.setSave),
+      Boolean(data.actionButtons.goSave),
+      Boolean(data.actionButtons.goSave?.disabled),
+      Boolean(data.actionButtons.drops),
+      Boolean(data.actionButtons.picker),
+      data.pickerOpen,
+      state.modal.open,
+    ].join("|");
+    if (state.sigs.acts !== actsSig) {
+      state.sigs.acts = actsSig;
+      const frag = document.createDocumentFragment();
+      const addAct = (key, label, nativeBtn, { active = false, title = "" } = {}) => {
+        if (!nativeBtn) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-loc-act-btn${active ? " is-active" : ""}`;
+        b.textContent = label;
+        b.disabled = Boolean(nativeBtn.disabled);
+        b.title = title || nativeBtn.title || label;
+        b.addEventListener("click", () => {
+          const liveBtn = shell.latestActions?.[key];
+          if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+        });
+        frag.append(b);
+      };
+      addAct("setSave", "設儲存點", data.actionButtons.setSave);
+      addAct("goSave", "回儲存點", data.actionButtons.goSave);
+      addAct("drops", "本圖掉落", data.actionButtons.drops, { title: "查看這張地圖會掉什麼" });
+      if (data.actionButtons.picker) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pq-loc-act-btn${(data.pickerOpen || state.modal.open) ? " is-active" : ""}`;
+        b.textContent = data.pickerOpen ? "▴ 收起原版" : "前往他圖";
+        b.disabled = Boolean(data.actionButtons.picker.disabled);
+        b.title = data.pickerOpen ? "收起原生選圖面板" : "開啟彈出式地圖選擇視窗（可搜尋地圖／怪物／查看傳送費與掉落）";
+        b.addEventListener("click", () => {
+          if (data.pickerOpen) {
+            const liveBtn = shell.latestActions?.picker;
+            if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+          } else {
+            openMapModal();
+          }
+        });
+        frag.append(b);
+      }
+      shell.actsBar.replaceChildren(frag);
+    }
+
+    shell.feedbackEl.hidden = !state.feedback;
+    if (state.feedback) {
+      shell.feedbackEl.textContent = state.feedback;
+      shell.feedbackEl.dataset.tone = state.feedbackTone || "ok";
+    }
+
+    // --- 2. Warp Portal Card (ONLY rebuilds when memo/gems/canRecord/busy changes!) ---
+    if (!data.nativeMemoEl) {
+      shell.memoCard.hidden = true;
+      state.sigs.memo = "";
+    } else {
+      shell.memoCard.hidden = false;
+      const vm = buildWarpMemoViewModel(snap, mapNameOf);
+      const canRecord = data.memoHeader.includes("這裡可以記錄");
+      const lv1Only = data.memoHeader.includes("Lv1");
+      const statusText = data.memoHeader.replace(/^傳送之陣[:：]\s*/, "");
+      const slotCount = vm ? vm.slotCount : data.memoSlots.length;
+      const slotStates = [];
+      for (let i = 0; i < slotCount; i += 1) {
+        const vmSlot = vm?.slots?.[i] || null;
+        const domSlot = data.memoSlots[i] || null;
+        const displayLabel = domSlot?.label || vmSlot?.mapName || "";
+        const mapId = vmSlot?.mapId || (displayLabel ? state.mapIdByName.get(displayLabel) || null : null);
+        const isHere = Boolean(vmSlot?.isHere || (domSlot?.recordBtn?.disabled && displayLabel));
+        slotStates.push({ i, displayLabel, mapId, isHere, domSlot });
+      }
+      const memoSig = JSON.stringify([
+        canRecord, lv1Only, vm?.gems ?? -1, dead, state.busy,
+        slotStates.map((s) => [s.i, s.displayLabel, s.mapId, s.isHere, Boolean(s.domSlot?.recordBtn?.disabled)]),
+      ]);
+      if (state.sigs.memo !== memoSig) {
+        state.sigs.memo = memoSig;
+        const frag = document.createDocumentFragment();
+        const head = document.createElement("div");
+        head.className = "pq-loc-head";
+        const headL = document.createElement("div");
+        headL.className = "pq-loc-head-left";
+        const t = document.createElement("span");
+        t.className = "pq-loc-head-title";
+        t.textContent = "傳送之陣";
+        const sb = document.createElement("span");
+        sb.className = `pq-loc-badge${canRecord ? " is-ok" : ""}`;
+        sb.textContent = lv1Only ? "Lv1 僅儲存點" : canRecord ? "可記錄" : "不可記";
+        sb.title = statusText;
+        headL.append(t, sb);
+
+        const headR = document.createElement("div");
+        headR.className = "pq-loc-head-right";
+        if (vm && slotCount > 0) {
+          const gem = document.createElement("span");
+          gem.className = `pq-loc-badge${vm.gems > 0 ? " is-accent" : " is-danger"}`;
+          gem.textContent = `藍礦 ${vm.gems}`;
+          gem.title = `身上藍色魔力礦石：${vm.gems} 顆`;
+          headR.append(gem);
+        }
+        if (data.memoHint || statusText) {
+          const ico = document.createElement("span");
+          ico.className = "pq-loc-info-ico";
+          ico.textContent = "i";
+          ico.title = [statusText, data.memoHint].filter(Boolean).join("\n");
+          headR.append(ico);
+        }
+        head.append(headL, headR);
+        frag.append(head);
+
+        if (slotCount > 0) {
+          const list = document.createElement("div");
+          list.className = "pq-loc-memo-list";
+          for (const s of slotStates) {
+            const row = document.createElement("div");
+            row.className = `pq-loc-memo-row${s.isHere ? " is-here" : ""}`;
+            row.dataset.slot = String(s.i);
+
+            const num = document.createElement("span");
+            num.className = "pq-loc-slot-num";
+            num.textContent = String(s.i + 1);
+            row.append(num);
+
+            if (s.displayLabel || s.mapId) {
+              const goBtn = document.createElement("button");
+              goBtn.type = "button";
+              goBtn.className = "pq-loc-memo-go";
+              const canGo = Boolean(s.mapId && !s.isHere && !dead && !state.busy);
+              goBtn.disabled = !canGo;
+              goBtn.title = s.isHere
+                ? `目前已位於「${s.displayLabel}」`
+                : dead ? "死亡狀態無法傳送" : s.mapId ? `點擊立即前往「${s.displayLabel}」` : s.displayLabel;
+              if (!s.isHere && s.mapId) {
+                const ico = document.createElement("span");
+                ico.className = "pq-loc-memo-go-icon";
+                ico.textContent = "▶";
+                goBtn.append(ico);
+              }
+              const nm = document.createElement("span");
+              nm.className = "pq-loc-memo-name";
+              nm.textContent = s.displayLabel || mapNameOf(s.mapId);
+              goBtn.append(nm);
+              if (s.isHere) {
+                const hereTag = document.createElement("span");
+                hereTag.className = "pq-loc-badge is-accent";
+                hereTag.textContent = "在此";
+                goBtn.append(hereTag);
+              }
+              if (canGo) goBtn.addEventListener("click", () => void warpToMap(s.mapId, s.displayLabel));
+              row.append(goBtn);
+            } else {
+              const emp = document.createElement("span");
+              emp.className = "pq-loc-memo-empty";
+              emp.textContent = "（空）";
+              row.append(emp);
+            }
+
+            const acts = document.createElement("div");
+            acts.className = "pq-loc-memo-acts";
+            if (canRecord && !s.isHere) {
+              const recBtn = document.createElement("button");
+              recBtn.type = "button";
+              recBtn.className = "pq-loc-mini-btn";
+              recBtn.disabled = Boolean(state.busy || s.domSlot?.recordBtn?.disabled);
+              recBtn.textContent = s.displayLabel ? "覆寫" : "記此圖";
+              recBtn.title = `將目前所在地圖記錄到第 ${s.i + 1} 格`;
+              recBtn.addEventListener("click", () => {
+                const liveBtn = shell.latestMemoSlots?.[s.i]?.recordBtn;
+                if (liveBtn?.isConnected && !liveBtn.disabled) liveBtn.click();
+                else void sendCommand({ type: "warpMemo", slot: s.i });
+              });
+              acts.append(recBtn);
+            }
+            if (s.displayLabel || s.mapId) {
+              const clrBtn = document.createElement("button");
+              clrBtn.type = "button";
+              clrBtn.className = "pq-loc-mini-btn is-danger";
+              clrBtn.disabled = Boolean(state.busy);
+              clrBtn.textContent = "✕";
+              clrBtn.title = `清除第 ${s.i + 1} 格記錄`;
+              clrBtn.addEventListener("click", () => {
+                const liveBtn = shell.latestMemoSlots?.[s.i]?.clearBtn;
+                if (liveBtn?.isConnected) liveBtn.click();
+                else void sendCommand({ type: "warpMemo", slot: s.i, clear: true });
+              });
+              acts.append(clrBtn);
+            }
+            row.append(acts);
+            list.append(row);
+          }
+          frag.append(list);
+        }
+        shell.memoCard.replaceChildren(frag);
+      }
+    }
+
+    // --- 3. Map Rotation + MVP List (In-place header updates + signature-diffed list with preserved scrollTop!) ---
+    if (!data.nativeRotEl) {
+      shell.rotCard.hidden = true;
+      state.sigs.rotList = "";
+    } else {
+      shell.rotCard.hidden = false;
+      const rotSnap = snap?.mapRotation || null;
+      const snapMaps = Array.isArray(rotSnap?.maps) ? rotSnap.maps : [];
+      const nextMapId = rotSnap?.next ? String(rotSnap.next) : "";
+
+      const items = data.rotItems.map((it) => {
+        const mapId = snapMaps[it.index] ? String(snapMaps[it.index]) : (state.mapIdByName.get(it.label) || "");
+        const mvp = summarizeMapMvpEntries(it.mvpLines);
+        return {
+          ...it,
+          mapId,
+          isCurrent: it.isCurrent || Boolean(mapId && mapId === curMapId),
+          mvp,
+        };
+      });
+
+      shell.rotStopsPill.hidden = items.length === 0;
+      if (items.length) shell.rotStopsPill.textContent = `${items.length} 站`;
+
+      const rotStatusInfo = classifyRotationStatus(data.rotStatus);
+      shell.rotStatusPill.hidden = !rotStatusInfo.pillText;
+      if (rotStatusInfo.pillText) {
+        shell.rotStatusPill.textContent = rotStatusInfo.pillText;
+        shell.rotStatusPill.title = data.rotStatus;
+        shell.rotStatusPill.className = `pq-loc-badge${rotStatusInfo.isWarn ? " is-warn" : " is-accent"}`;
+      }
+      shell.rotBannerEl.hidden = !rotStatusInfo.bannerText;
+      if (rotStatusInfo.bannerText) {
+        shell.rotBannerEl.textContent = rotStatusInfo.bannerText;
+        shell.rotBannerEl.title = data.rotStatus;
+        shell.rotBannerEl.className = `pq-loc-rot-banner${rotStatusInfo.isWarn ? " is-warn" : ""}`;
+      }
+
+      const nextMatch = data.rotStatus.match(/下一張\s+(.+)$/);
+      const nextLabel = nextMatch ? nextMatch[1].trim() : (nextMapId ? mapNameOf(nextMapId) : "");
+      shell.rotNextRow.hidden = !nextLabel;
+      if (nextLabel) {
+        shell.rotNextBtn.textContent = `→ ${nextLabel}`;
+        const nextId = nextMapId || state.mapIdByName.get(nextLabel) || "";
+        shell.nextMapTarget.id = nextId;
+        shell.nextMapTarget.label = nextLabel;
+        shell.rotNextBtn.disabled = !nextId || dead || state.busy || nextId === curMapId;
+        shell.rotNextBtn.title = nextId ? `點擊直接前往下一張「${nextLabel}」` : nextLabel;
+      }
+
+      const aliveTotal = items.filter((it) => it.mvp.state === "alive").length;
+      const respawnTotal = items.filter((it) => it.mvp.state === "respawn").length;
+
+      shell.mvpBar.hidden = items.length === 0;
+      shell.mvpToggleBtn.textContent = `${state.mvpOpen ? "▾" : "▸"} 清單 MVP`;
+      shell.aliveBadge.hidden = aliveTotal === 0;
+      shell.aliveBadge.textContent = `活 ${aliveTotal}`;
+      shell.respawnBadge.hidden = respawnTotal === 0;
+      shell.respawnBadge.textContent = `重生 ${respawnTotal}`;
+      shell.aliveFilterBtn.hidden = !(state.mvpOpen && aliveTotal > 0 && aliveTotal < items.length);
+      shell.aliveFilterBtn.classList.toggle("is-active", state.mvpAliveOnly);
+      shell.mvpListEl.hidden = !state.mvpOpen || items.length === 0;
+
+      if (state.mvpOpen && items.length > 0) {
+        const shown = state.mvpAliveOnly ? items.filter((it) => it.mvp.state === "alive" || it.isCurrent) : items;
+        const listSig = JSON.stringify([
+          dead, state.busy,
+          shown.map((it) => [it.mapId, it.label, it.isCurrent, it.mvp.state, it.mvp.pillText]),
+        ]);
+        if (state.sigs.rotList !== listSig) {
+          state.sigs.rotList = listSig;
+          const prevScrollTop = shell.mvpListEl.scrollTop;
+          const frag = document.createDocumentFragment();
+          for (const it of shown) {
+            const row = document.createElement("div");
+            row.className = `pq-loc-mvp-row${it.isCurrent ? " is-current" : ""}${it.mvp.state === "alive" ? " is-alive" : ""}`;
+
+            const mapBtn = document.createElement("button");
+            mapBtn.type = "button";
+            mapBtn.className = "pq-loc-mvp-map-btn";
+            const canGo = Boolean(it.mapId && !it.isCurrent && !dead && !state.busy);
+            mapBtn.disabled = !canGo;
+            mapBtn.title = [
+              it.isCurrent ? `${it.label}（目前所在）` : (it.mapId ? `點擊直接前往「${it.label}」` : it.label),
+              it.mvp.tooltip,
+            ].filter(Boolean).join("\n");
+            if (it.isCurrent) {
+              const dot = document.createElement("span");
+              dot.className = "pq-loc-mvp-cur-dot";
+              mapBtn.append(dot);
+            }
+            const nm = document.createElement("span");
+            nm.className = "pq-loc-mvp-map-name";
+            nm.textContent = it.label;
+            mapBtn.append(nm);
+            if (canGo) mapBtn.addEventListener("click", () => void warpToMap(it.mapId, it.label, { confirm: true }));
+
+            const pill = document.createElement("span");
+            pill.className = `pq-loc-mvp-pill is-${it.mvp.state}`;
+            pill.textContent = it.mvp.pillText;
+            pill.title = it.mvp.tooltip || it.mvp.pillText;
+
+            row.append(mapBtn, pill);
+            frag.append(row);
+          }
+          shell.mvpListEl.replaceChildren(frag);
+          shell.mvpListEl.scrollTop = prevScrollTop;
+        }
+      }
+    }
+
+    // --- 4. Combat & Target Card (smooth in-place updates!) ---
+    shell.ratesBadge.hidden = !data.ratesText;
+    if (data.ratesText) shell.ratesBadge.textContent = data.ratesText;
+
+    const allAlerts = [...data.alerts, ...data.ailments];
+    const alertsSig = allAlerts.join("\n");
+    if (state.sigs.alerts !== alertsSig) {
+      state.sigs.alerts = alertsSig;
+      shell.alertsHost.hidden = allAlerts.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const a of allAlerts) {
+        const d = document.createElement("div");
+        d.className = "pq-loc-alert";
+        d.textContent = a;
+        frag.append(d);
+      }
+      shell.alertsHost.replaceChildren(frag);
+    }
+
+    const bossesSig = JSON.stringify(data.bossRows);
+    if (state.sigs.bosses !== bossesSig) {
+      state.sigs.bosses = bossesSig;
+      shell.bossHost.hidden = data.bossRows.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const b of data.bossRows) {
+        const wrap = document.createElement("div");
+        wrap.className = "pq-loc-target-block";
+        const top = document.createElement("div");
+        top.className = "pq-loc-target-top";
+        const nm = document.createElement("span");
+        nm.className = "pq-loc-target-name";
+        nm.textContent = b.label;
+        nm.title = b.label;
+        const hp = document.createElement("span");
+        hp.className = "pq-loc-target-hp-text";
+        hp.textContent = b.hpText;
+        top.append(nm, hp);
+        const trk = document.createElement("div");
+        trk.className = "pq-loc-bar-track";
+        const fill = document.createElement("div");
+        fill.className = `pq-loc-bar-fill${b.isMvp ? " is-mvp" : ""}`;
+        fill.style.width = `${b.pct}%`;
+        trk.append(fill);
+        wrap.append(top, trk);
+        frag.append(wrap);
+      }
+      shell.bossHost.replaceChildren(frag);
+    }
+
+    const target = snap?.target || null;
+    const barMatch = data.targetBarText ? data.targetBarText.match(/([\d,]+)\s*\/\s*([\d,]+)/) : null;
+    if (data.targetText && data.targetText !== "無" && barMatch) {
+      const cur = Number(barMatch[1].replace(/,/g, ""));
+      const max = Number(barMatch[2].replace(/,/g, ""));
+      const pct = max > 0 ? Math.max(0, Math.min(100, (cur / max) * 100)) : 0;
+      const hpStr = `${cur.toLocaleString()} / ${max.toLocaleString()}`;
+      if (shell.targetNameEl.textContent !== data.targetText) shell.targetNameEl.textContent = data.targetText;
+      if (shell.targetHpTextEl.textContent !== hpStr) shell.targetHpTextEl.textContent = hpStr;
+      shell.targetTrack.hidden = false;
+      shell.targetFill.style.width = `${pct}%`;
+    } else if (target) {
+      const pct = target.maxHp > 0 ? Math.max(0, Math.min(100, (target.hp / target.maxHp) * 100)) : 0;
+      const tName = data.targetText && data.targetText !== "無" ? data.targetText : `${target.name} Lv.${target.lv}`;
+      const hpStr = `${Number(target.hp).toLocaleString()} / ${Number(target.maxHp).toLocaleString()}`;
+      if (shell.targetNameEl.textContent !== tName) shell.targetNameEl.textContent = tName;
+      if (shell.targetHpTextEl.textContent !== hpStr) shell.targetHpTextEl.textContent = hpStr;
+      shell.targetTrack.hidden = false;
+      shell.targetFill.style.width = `${pct}%`;
+    } else if (data.targetText && data.targetText !== "無") {
+      if (shell.targetNameEl.textContent !== data.targetText) shell.targetNameEl.textContent = data.targetText;
+      if (shell.targetHpTextEl.textContent !== data.targetBarText) shell.targetHpTextEl.textContent = data.targetBarText;
+      shell.targetTrack.hidden = !data.targetBarText;
+    } else {
+      if (shell.targetNameEl.textContent !== "目標：無") shell.targetNameEl.textContent = "目標：無";
+      if (shell.targetHpTextEl.textContent !== "") shell.targetHpTextEl.textContent = "";
+      shell.targetTrack.hidden = true;
+    }
+
+    const notices = [...data.mvpLastKill, ...data.eventLines];
+    const noticesSig = notices.join("\n");
+    if (state.sigs.notices !== noticesSig) {
+      state.sigs.notices = noticesSig;
+      shell.noticesHost.hidden = notices.length === 0;
+      const frag = document.createDocumentFragment();
+      for (const n of notices) {
+        const d = document.createElement("div");
+        d.className = `pq-loc-notice${n.includes("活動") || n.includes("打倒") ? " is-event" : ""}`;
+        d.textContent = n;
+        frag.append(d);
+      }
+      shell.noticesHost.replaceChildren(frag);
+    }
+
+    // --- 5. Buffs Card (signature-diffed, collapsible) ---
+    const parsedBuffs = data.buffLines.map(parseBuffLine).filter(Boolean);
+    shell.buffToggleBtn.textContent = `${state.buffOpen ? "▾" : "▸"} 目前增益`;
+    shell.buffCountPill.textContent = parsedBuffs.length ? `${parsedBuffs.length} 個` : "無";
+    shell.buffCountPill.className = `pq-loc-badge${parsedBuffs.length ? " is-ok" : ""}`;
+    shell.buffListEl.hidden = !state.buffOpen || parsedBuffs.length === 0;
+
+    if (state.buffOpen && parsedBuffs.length > 0) {
+      const buffSig = parsedBuffs.map((b) => `${b.name}|${b.remain}`).join("\n");
+      if (state.sigs.buffs !== buffSig) {
+        state.sigs.buffs = buffSig;
+        const prevScroll = shell.buffListEl.scrollTop;
+        const frag = document.createDocumentFragment();
+        for (const b of parsedBuffs) {
+          const row = document.createElement("div");
+          row.className = "pq-loc-buff-row";
+          row.title = b.raw;
+          const nm = document.createElement("span");
+          nm.className = "pq-loc-buff-name";
+          nm.textContent = b.name;
+          const tm = document.createElement("span");
+          tm.className = "pq-loc-buff-time";
+          tm.textContent = b.remain;
+          row.append(nm, tm);
+          frag.append(row);
+        }
+        shell.buffListEl.replaceChildren(frag);
+        shell.buffListEl.scrollTop = prevScroll;
+      }
+    }
+  }
+
+  function bindNextBtnOnce(shell) {
+    shell.rotNextBtn.addEventListener("click", () => {
+      if (shell.nextMapTarget.id) {
+        void warpToMap(shell.nextMapTarget.id, shell.nextMapTarget.label, { confirm: true });
+      }
+    });
+  }
+
+  // mgb2：看遊戲文字顏色判斷淺色／深色主題（深色字＝淺色主題），淺色主題時加上 pq-loc-light
+  function mgbSyncTheme() {
+    try {
+      const c = getComputedStyle(document.body || document.documentElement).color.match(/\d+(\.\d+)?/g);
+      if (!c) return;
+      const lum = (0.299 * Number(c[0]) + 0.587 * Number(c[1]) + 0.114 * Number(c[2])) / 255;
+      document.documentElement.classList.toggle("pq-loc-light", lum < 0.5);
+    } catch { /* 讀不到顏色就維持原樣 */ }
+  }
+
+  function syncPanel() {
+    mgbSyncTheme();
+    const found = findLocationPanel(document);
+    if (!found) {
+      if (state.panelObserver) {
+        state.panelObserver.disconnect();
+        state.panelObserver = null;
+      }
+      state.mountedBody = null;
+      return;
+    }
+
+    const bodyEl = found.body;
+    if (!state.snapshot) void ensureInitialSnapshot();
+
+    if (state.mountedBody !== bodyEl || !state.shell?.rootEl?.isConnected) {
+      if (state.panelObserver) {
+        state.panelObserver.disconnect();
+        state.panelObserver = null;
+      }
+      const existing = bodyEl.querySelector(":scope > [data-pq-loc-shell]");
+      if (existing) existing.remove();
+
+      const shell = createShell();
+      bindNextBtnOnce(shell);
+      bodyEl.prepend(shell.rootEl);
+
+      state.mountedBody = bodyEl;
+      state.shell = shell;
+      state.sigs = {};
+
+      // Observe ONLY the location panel itself (NOT document.documentElement!)
+      const po = new MutationObserver((records) => {
+        const external = records.some((r) => {
+          const el = r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
+          return !el?.closest?.("[data-pq-loc-shell]");
+        });
+        if (external) scheduleSync();
+      });
+      po.observe(bodyEl, { childList: true, subtree: true, characterData: true });
+      state.panelObserver = po;
+    }
+
+    // Hide all native React children except our shell & open MapPicker drawer (never mutating React nodes!)
+    for (const child of bodyEl.children) {
+      if (child === state.shell.rootEl) continue;
+      if (isNativeMapPickerDrawer(child)) {
+        child.classList.remove("pq-loc-native-hidden");
+      } else {
+        child.classList.add("pq-loc-native-hidden");
+      }
+    }
+
+    const data = readNativeBodyData(bodyEl);
+    updateShell(state.shell, data);
+  }
+
+  let rafPending = false;
+  function scheduleSync() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      syncPanel();
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = event.data;
+    if (!msg || msg.source !== "ro-vault-log-stream") return;
+    if (msg.type === "snapshot" && msg.snapshot) {
+      if (msg.characterId) state.charId = String(msg.characterId);
+      state.snapshot = msg.snapshot;
+      scheduleSync();
+    }
+  });
+
+  // Lightweight mount watcher (only triggers when panel isn't mounted yet, never on combat log ticks!)
+  let mountTimer = 0;
+  const rootWatcher = new MutationObserver(() => {
+    if (state.mountedBody?.isConnected && state.shell?.rootEl?.isConnected) return;
+    if (mountTimer) return;
+    mountTimer = setTimeout(() => {
+      mountTimer = 0;
+      syncPanel();
+    }, 120);
+  });
+
+  if (document.documentElement) {
+    rootWatcher.observe(document.documentElement, { childList: true, subtree: true });
+    void loadMapCatalog();
+    scheduleSync();
+  }
+  try {
+    window.postMessage({ source: "ro-vault-ctx-req", type: "sync" }, window.location.origin);
+  } catch {}
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+    })(sandboxRoot, undefined, chromeShim);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootEnhancer, { once: true });
+  } else {
+    bootEnhancer();
+  }
+})();
+
+  }
+  if (store.get('locationPlus', true)) { try { runLocation(); } catch (e) { /* 出錯不影響本腳本 */ } }
 
   // ───────── v0.9.0：電腦版 v0.27.35～v0.27.82 的功能移植（和 Android v0.15.0 共用頁面腳本） ─────────
-  // 屬性目標值、▲▼ 與技能＋−長按連點、技能含前置
+  // 屬性目標值、▲▼ 與技能＋−長按連點
   function runStatAssist() {
 // 屬性點分配小幫手（電腦版 v0.27.31／v0.27.63 移植到 Android v0.15.0／iOS 腳本 v0.9.0；手機：長按＝按住）
 // 1) 每個屬性（STR／AGI／VIT／INT／DEX／LUK）旁加「目標」數字欄與「到」按鈕：自動一下一下按遊戲的 ▲（或 ▼），點到目標為止。
 // 2) 按住遊戲的 ▲ 或 ▼ 不放會連續點。
 // 3) v0.27.63（使用者要求）：技能頁每個技能的「＋」「−」也一樣，按住不放會連續點（遊戲的技能加點本來就只是預覽，要按遊戲的確定才學）。
-// 4) v0.27.63（使用者要求）：還不能學的技能旁加「⇪ 含前置」：依遊戲資料的技能樹，先把前置技能按「＋」補到需要的等級，再點這個技能 1 級；
-//    技能點不夠、前置是任務技能、或遊戲不讓加時就不動並說明。一樣只是預覽，要按遊戲的確定才學。
+// （Android v0.17.2／iOS 腳本 v0.11.2 拿掉「⇪ 含前置」：內建的技能加點與寵物補給增強器 v1.42.5 按「＋」「滿」會自動補前置。）
 // 只動遊戲的「預覽」（▲▼ 本來就只是預覽），不會按「確定」；分配錯了按遊戲的「重設」即可。
 // 不讀寫 Cookie／儲存空間、不連網、不改遊戲的按鈕。
 (() => {
@@ -15423,163 +21160,13 @@
     if (b && holdable(b, b.getAttribute('aria-label') || '')) { e.stopPropagation(); e.preventDefault(); swallowUntil = 0; }
   }, true);
 
-  // ── 4) 含前置技能一起點 ──
-  const PRE = 'data-pq-skill-pre';
-  let pack = null;
-  async function loadPack() {
-    if (pack) return pack;
-    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /^https:\/\/playpq\.com\/assets\/pack-[\w-]+\.js$/.test(n));
-    if (!url) return null;
-    const mod = await import(url);
-    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.skills) && Array.isArray(v.jobs));
-    if (!p) return null;
-    const idByName = new Map();
-    for (const k of p.skills) if (k && k.name && !idByName.has(k.name)) idByName.set(k.name, k.id);
-    pack = { jobs: p.jobs, idByName };
-    return pack;
-  }
-  const norm = (t) => (t || '').replace(/\s+/g, ' ').trim();
-  // 技能列：「＋」按鈕（技能名稱 +1）→ 名稱、目前等級（含預覽）、最高等級
-  function skillRows() {
-    const out = new Map();
-    for (const b of document.querySelectorAll('button[aria-label$=" +1"]')) {
-      const label = b.getAttribute('aria-label') || '';
-      if (!isSkillBtn(b, label)) continue;
-      const li = b.closest('li');
-      const m = li && /Lv\s*(\d+)\s*\/\s*(\d+)/.exec(norm(li.textContent));
-      if (!m) continue;
-      out.set(label.slice(0, -3), { li, plus: b, lv: Number(m[1]), max: Number(m[2]) });
-    }
-    return out;
-  }
-  function skillPoints() {
-    for (const el of document.querySelectorAll('p')) {
-      const t = norm(el.textContent);
-      const m = /技能點：\s*(\d+)/.exec(t);
-      if (m && /Job Lv/.test(t)) return Number(m[1]);
-    }
-    return null;
-  }
-  function jobName() {
-    for (const el of document.querySelectorAll('p.font-bold')) {
-      const next = el.nextElementSibling;
-      if (next && /Job Lv/.test(next.textContent || '') && /技能點/.test(next.textContent || '')) return norm(el.textContent);
-    }
-    return null;
-  }
-  // 技能樹：目前職業（名稱相同）裡有這個技能的那一棵；找不到就用任何有這個技能的職業
-  function treeFor(pk, id) {
-    const jn = jobName();
-    const has = (j) => Array.isArray(j.skillTree) && j.skillTree.some((e) => e && e.id === id);
-    // 電腦版 v0.27.95／Android v0.16.1／iOS 腳本 v0.10.1 職業名稱對不上時（例如舞孃轉職後的名稱），不再取第一個有這個技能的職業（合奏技能吟遊詩人與舞孃都有，會用錯成吟遊詩人的前置「操控樂器」）：
-    //   改成挑技能樹和畫面上技能清單最相符的那個職業
-    let job = pk.jobs.find((j) => j.name === jn && has(j));
-    if (!job) {
-      const shown = [...skillRows().keys()].map((n) => pk.idByName.get(n)).filter(Boolean);
-      let best = -1;
-      for (const j of pk.jobs) {
-        if (!has(j)) continue;
-        const ids = new Set(j.skillTree.map((e) => e && e.id));
-        const score = shown.filter((x) => ids.has(x)).length - (ids.size - shown.filter((x) => ids.has(x)).length) / 1000;
-        if (score > best) { best = score; job = j; }
-      }
-    }
-    return job ? new Map(job.skillTree.map((e) => [e.id, e])) : null;
-  }
-  function say(li, text) {
-    let m = li.querySelector('[data-pq-skill-pre-msg]');
-    if (!m) { m = document.createElement('div'); m.setAttribute('data-pq-skill-pre-msg', '1'); m.className = 'text-[11px]'; li.append(m); }
-    m.textContent = text;
-  }
-  async function learnWithPrereq(name) {
-    if (busy) return;
-    const rows0 = skillRows();
-    const row0 = rows0.get(name);
-    if (!row0) return;
-    const pk = await loadPack();
-    if (!pk) { say(row0.li, '讀不到遊戲的技能資料'); return; }
-    const targetId = pk.idByName.get(name);
-    const tree = targetId && treeFor(pk, targetId);
-    if (!tree || !tree.has(targetId)) { say(row0.li, '技能樹裡找不到這個技能'); return; }
-    const nameOf = (id) => { for (const [n, i] of pk.idByName) if (i === id) return n; return id; };
-    // 需要的等級（前置先排），會照技能樹一路往上找
-    const want = new Map();
-    const order = [];
-    const need = (id, lv, depth) => {
-      if (depth > 30) throw new Error('技能樹太深');
-      const e = tree.get(id);
-      if (!e) throw new Error(`技能樹裡沒有 ${nameOf(id)}`);
-      for (const [rid, rlv] of Object.entries(e.requires || {})) need(rid, Number(rlv), depth + 1);
-      if ((want.get(id) || 0) < lv) want.set(id, lv);
-      if (!order.includes(id)) order.push(id);
-    };
-    let cost = 0;
-    try {
-      need(targetId, row0.lv + 1, 0);
-      const rows = skillRows();
-      for (const id of order) {
-        const n = nameOf(id), r = rows.get(n), e = tree.get(id);
-        const cur = r ? r.lv : 0, w = want.get(id);
-        if (cur >= w) continue;
-        if (!r) throw new Error(`畫面上找不到「${n}」`);
-        if (w > r.max) throw new Error(`「${n}」最高只有 Lv ${r.max}`);
-        if (e && e.questJobLv !== undefined) throw new Error(`前置「${n}」是任務技能（Job Lv ${e.questJobLv} 才能學），請先學它`);
-        cost += w - cur;
-      }
-    } catch (err) { say(row0.li, String(err.message || err)); return; }
-    const pts = skillPoints();
-    if (pts !== null && cost > pts) { say(row0.li, `技能點不夠：需要 ${cost} 點，剩 ${pts} 點`); return; }
-    busy = true;
-    try {
-      for (const id of order) {
-        const n = nameOf(id);
-        for (let guard = 0; guard < 20; guard++) {
-          const r = skillRows().get(n);
-          if (!r || r.lv >= want.get(id)) break;
-          if (r.plus.disabled) { say(row0.li, `「${n}」不能再加：${r.plus.getAttribute('title') || '遊戲不讓加'}`); return; }
-          const before = r.lv;
-          press(r.plus);
-          let changed = false;
-          for (let t = 0; t < 1500; t += 30) { await sleep(30); const x = skillRows().get(n); if (x && x.lv !== before) { changed = true; break; } }
-          if (!changed) { say(row0.li, `「${n}」按了沒有反應，已停止`); return; }
-        }
-      }
-      const done = order.filter((id) => id !== targetId).map((id) => `${nameOf(id)} Lv ${want.get(id)}`);
-      say(row0.li, (done.length ? `已補前置：${done.join('、')}；` : '') + `已預覽「${name}」+1（共 ${cost} 點）　記得按遊戲的「確定」`);
-    } finally {
-      busy = false;
-    }
-  }
-  function decorateSkills() {
-    // v0.27.95：有「PQ 技能加點與寵物補給增強器」（Mark Jheng；私人版內建）時不加「⇪ 含前置」，前置交給它（它的 ＋／滿 會自動補前置）
-    if (window.__pqTmSkillPetLoaded) {
-      if (!busy) for (const b of document.querySelectorAll(`[${PRE}]`)) b.remove();
-      return;
-    }
-    for (const [name, r] of skillRows()) {
-      const has = r.li.querySelector(`[${PRE}]`);
-      const locked = r.plus.disabled && r.lv < r.max;
-      if (!locked) { if (has && !busy) has.remove(); continue; }
-      if (has) continue;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'xp-btn small';
-      b.setAttribute(PRE, '1');
-      b.textContent = '⇪ 含前置';
-      b.title = '把需要的前置技能補到需要的等級，再點這個技能 1 級（只是預覽，要按遊戲的「確定」才會學）';
-      b.addEventListener('click', () => learnWithPrereq(name));
-      r.plus.after(b);
-    }
-  }
-
   let pending = false;
   new MutationObserver(() => {
     if (pending) return;
     pending = true;
-    setTimeout(() => { pending = false; decorate(); decorateSkills(); }, 250);
+    setTimeout(() => { pending = false; decorate(); }, 250);
   }).observe(document.documentElement, { childList: true, subtree: true });
   decorate();
-  decorateSkills();
 })();
 
   }
@@ -16240,6 +21827,7 @@
     items: { title: '道具設定', part: ['autoLoot', 'lootFilter', 'lootRule', 'lootPriority', 'rarePickup', 'autoDiscard', 'autoStorage', 'restock', 'townBuy', 'autoSell', 'supplyWeightPercent', 'autoRepair', 'autoBuy', 'autoIdentify'], sub: {},
       recovery: ['hpPotion', 'spPotion', 'buffPotion', 'cureItems', 'recovery', 'sit'] },
     map: { title: '掛機地圖', part: ['lockMap'], sub: {} },
+    mapOverrides: { title: '依地圖另外設定', part: ['mapOverrides'], sub: {} },   // 電腦版 v0.27.98／Android v0.17.2／iOS 腳本 v0.11.2
   };
   function sectionKeys(section, recovery) {
     const d = Object.prototype.hasOwnProperty.call(SECTIONS, section) ? SECTIONS[section] : null;
@@ -16372,6 +21960,46 @@
     });
   }
 
+  // ── Android v0.17.2／iOS 腳本 v0.11.2（電腦版 v0.27.99）：一次匯出這個帳號全部角色的配置檔（唯讀；格式和遊戲的「匯出」相同） ──
+  const EXPORT_SLOTS = ['weapon', 'shield', 'ammo'];
+  function exportFile(name, job, config, inv) {
+    const byUid = new Map((Array.isArray(inv) ? inv : []).filter((x) => x && x.uid != null).map((x) => [x.uid, x]));
+    const item = (x) => Object.assign({ itemId: x.itemId }, x.refine ? { refine: x.refine } : {}, Array.isArray(x.cards) && x.cards.length ? { cards: x.cards.slice() } : {});
+    const cfg = Object.assign({}, config || {});
+    const rules = Array.isArray(cfg.equipRules) ? cfg.equipRules : null;
+    delete cfg.equipRules;
+    if (rules && rules.length) {
+      cfg.equipRules = rules.map((e) => {
+        const c = Object.assign({}, e || {});
+        for (const k of ['weapon', 'shield', 'ammo', 'ammoId', 'gear']) delete c[k];
+        for (const k of EXPORT_SLOTS) { const it = e && e[k] !== undefined ? byUid.get(e[k]) : null; if (it) c[k + 'Item'] = item(it); }
+        const g = (e && Array.isArray(e.gear) ? e.gear : []).map((u) => byUid.get(u)).filter(Boolean).map(item);
+        if (g.length) c.gearItems = g;
+        return c;
+      });
+    }
+    return { format: 'ro-idle-autoconfig', version: 1, name: String(name || '掛機設定').slice(0, 40), job: String(job || ''), exportedAt: Date.now(), config: cfg };
+  }
+  async function profileExportAll() {
+    const d = await overview(true);
+    const list = (Array.isArray(d.characters) ? d.characters : []).filter((c) => c && typeof c.name === 'string' && Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0).slice(0, 60);
+    const out = [];
+    for (const c of list) {
+      const id = Number(c.id);
+      try {
+        const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+        const s = g && g.snapshot;
+        if (Number(g && g.characterId) !== id || !s) { out.push({ name: c.name, error: '讀不到角色資料' }); continue; }
+        const job = s.character && s.character.job;
+        const profs = Array.isArray(s.profiles) ? s.profiles : Array.isArray(g.profiles) ? g.profiles : [];
+        out.push({ name: c.name, job: String(job || ''),
+          current: s.config && typeof s.config === 'object' ? exportFile(c.name, job, s.config, s.inventory) : null,
+          profiles: profs.filter((p) => p && typeof p.name === 'string' && p.config && typeof p.config === 'object').map((p) => ({ name: p.name, file: exportFile(p.name, job, p.config, s.inventory) })) });
+      } catch (e) { out.push({ name: c.name, error: e && e.message ? e.message : '失敗' }); }
+    }
+    return { ok: true, chars: out };
+  }
+
   const who = a.id != null ? { id: a.id, name: a.name } : a.name;
   const tasks = {
     roster: () => roster(!!a.force),
@@ -16390,6 +22018,7 @@
     skillChar: () => skillChar(who),
     petInfo: () => petInfo(who),
     petSupply: () => petSupply(who, Number(a.food), String(a.source || ''), Number(a.below), Number(a.qty)),
+    profileExportAll: () => profileExportAll(),
   };
 
   if (op === 'begin') {
@@ -16935,7 +22564,7 @@
   };
   const SECTION_TITLES = [
     ['逃生（瞬移與回城）', 'escape'], ['怪物控制（每隻怪物的打法）', 'monsters'],
-    ['回城與負重', 'weight'], ['道具設定（使用、補給、回城賣、存倉）', 'items'], ['掛機地圖', 'map'],
+    ['回城與負重', 'weight'], ['道具設定（使用、補給、回城賣、存倉）', 'items'], ['掛機地圖', 'map'], ['依地圖另外設定', 'mapOverrides'],
   ];
   const SBTN = 'data-pq-plus-section';
   let sectionBusy = false;
@@ -17068,6 +22697,74 @@
     }, { primary: true }));
     m.add(button('取消', () => m.close()));
   }
+  // Android v0.17.2／iOS 腳本 v0.11.2（電腦版 v0.27.99）：一次匯出這個帳號全部角色的配置檔
+  //   每隻角色一個資料夾：「目前的設定」＋每個配置一個檔案，格式和遊戲「匯出」相同（可以用遊戲的「匯入設定檔」讀回），打包成一個 ZIP 下載。只讀取，不改任何設定。
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function makeZip(files) {   // 不壓縮（stored）的 ZIP，檔名用 UTF-8
+    const enc = new TextEncoder(), parts = [], central = [];
+    let off = 0;
+    const now = new Date();
+    const dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+    const dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+    for (const f of files) {
+      const name = enc.encode(f.path), data = enc.encode(f.text), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+      h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+      c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const csize = central.reduce((n, x) => n + x.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  }
+  const safeName = (s, fallback) => (String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 60)) || fallback;
+  let exporting = false;
+  async function profileExportAllUi() {
+    if (exporting) return;
+    exporting = true;
+    toast('讀取這個帳號全部角色的配置檔…（每隻角色約 1 秒）', false, 0);
+    try {
+      const r = await api('profileExportAll', {});
+      const chars = Array.isArray(r.chars) ? r.chars : [];
+      const files = [], used = new Set(), errors = [];
+      const unique = (p) => { let q = p, n = 2; while (used.has(q)) q = p.replace(/(\.ro-idle\.json)$/, `-${n++}$1`); used.add(q); return q; };
+      let profiles = 0, ok = 0;
+      for (const c of chars) {
+        const dir = safeName(c.name, '角色');
+        if (c.error) { errors.push(`${c.name}：${c.error}`); continue; }
+        ok++;
+        if (c.current) files.push({ path: unique(`${dir}/目前的設定.ro-idle.json`), text: JSON.stringify(c.current, null, 1) });
+        for (const p of Array.isArray(c.profiles) ? c.profiles : []) {
+          files.push({ path: unique(`${dir}/${safeName(p.name, '配置')}.ro-idle.json`), text: JSON.stringify(p.file, null, 1) });
+          profiles++;
+        }
+      }
+      if (!files.length) { toast('沒有可以匯出的配置檔' + (errors.length ? '\n' + errors.join('\n') : ''), true, 8000); return; }
+      const d = new Date(), z = (n) => String(n).padStart(2, '0');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(makeZip(files));
+      a.download = `配置檔匯出-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      toast(`已匯出 ${ok} 隻角色、${profiles} 個配置（含每隻角色目前的設定）` + (errors.length ? `\n讀不到：${errors.join('、')}` : ''), !!errors.length, 8000);
+    } catch (e) {
+      toast('匯出失敗：' + e.message, true, 8000);
+    } finally {
+      exporting = false;
+    }
+  }
+
   function scanProfileRs() {
     for (const s of document.querySelectorAll('select[aria-label="選擇配置"]')) {
       const row = s.parentElement;
@@ -17075,7 +22772,7 @@
       const old = [...row.querySelectorAll('[' + RSBTN + ']')];
       if (!P.cfg.profileAll) { old.forEach((b) => b.remove()); continue; }
       if (old.length) continue;
-      for (const [id, text, fn] of [['rename', '改名', profileRename], ['sort', '排序', profileSort]]) {
+      for (const [id, text, fn] of [['rename', '改名', profileRename], ['sort', '排序', profileSort], ['exportAll', '📤 全部匯出', () => profileExportAllUi()]]) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'xp-btn';
@@ -17845,7 +23542,7 @@
   if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return fail('只能在 https://playpq.com/ 使用');
   const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const txt = (el) => norm(el && el.textContent);
-  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const visible = (el) => !!el && el.isConnected && (el.getClientRects().length > 0 || !!el.closest('.pq-loc-native-hidden'));   // 電腦版 v0.28.0／Android v0.17.2：內建地點與戰況增強器把原本的面板藏起來（仍在畫面上，只是換成它的樣式）
   const PAGES = { console: '主控台', job: '職業', inventory: '背包', storage: '倉庫', shop: '商店' };
   const SIT = '坐下（自然回復加快）', STAND = '站起（坐下中：自然回復加快）';
 
@@ -17948,8 +23645,15 @@
     const search = [...group.querySelectorAll('input')].find((x) => x.getAttribute('aria-label') === '選擇地圖：搜尋');
     if (!search) return fail('找不到地圖搜尋框');
     if (search.value !== target) { setInput(search, target); return { ok: true, note: 'search' }; }
+    // 電腦版 v0.28.0／Android v0.17.2：清單每一列後面會加上「（城鎮）」和傳送費等小字（另外的 span），只比對前面的地圖名稱
+    const nameOf = (x) => {
+      const s = x.querySelector('span');
+      if (!s) return norm(x.textContent);
+      const own = norm([...s.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join(''));
+      return own || norm(s.textContent);
+    };
     const picks = [...group.querySelectorAll('button[aria-pressed]')].filter((x) => {
-      const t = norm(x.querySelector('span') ? x.querySelector('span').textContent : x.textContent);
+      const t = nameOf(x);
       return t === target || t === target + '（城鎮）';
     });
     if (picks.length !== 1) return fail(picks.length === 0 ? `地圖清單裡找不到【${target}】` : `地圖清單裡有多個【${target}】`);
@@ -19321,7 +25025,7 @@
   'use strict';
   if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return { state: 'error', error: '只能在 https://playpq.com/ 使用' };
   const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const visible = (el) => !!el && el.isConnected && (el.getClientRects().length > 0 || !!el.closest('.pq-loc-native-hidden'));   // 電腦版 v0.28.0／Android v0.17.2：內建地點與戰況增強器把原本的面板藏起來（仍在畫面上，只是換成它的樣式）
 
   if (op === 'current') {
     // 經典介面：主控台 fieldset「地點與戰況」；新介面：視窗「地點與目標」（.xp-window > .xp-title > .caption）。兩者都有「地圖」＋<b>名稱</b>
@@ -19411,7 +25115,7 @@
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   if (location.protocol !== 'https:' || location.hostname !== 'playpq.com' || location.port !== '') return fail('只能在 https://playpq.com/ 使用');
   const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const visible = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
+  const visible = (el) => !!el && el.isConnected && (el.getClientRects().length > 0 || !!el.closest('.pq-loc-native-hidden'));   // 電腦版 v0.28.0／Android v0.17.2：內建地點與戰況增強器把原本的面板藏起來（仍在畫面上，只是換成它的樣式）
   const num = (s) => { const n = Number(String(s).replace(/,/g, '')); return Number.isSafeInteger(n) ? n : null; };
   const textOnly = (b) => norm([...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(''));
 
@@ -24317,8 +30021,9 @@
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('怪物控制「全部清除」旁加「全部加入」、本圖攻擊方式、全部怪物動作、批次逃生', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
-        body.append(check('內建：PQ 技能加點與寵物補給增強器（Mark Jheng；三欄技能樹、一鍵點滿、寵物飼料補給）', store.get('skillPlus', true), (v) => { store.set('skillPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
-        body.append(check('屬性目標值、▲▼ 與技能＋−長按連點、技能「⇪ 含前置」', store.get('statAssist', true), (v) => { store.set('statAssist', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('內建：PQ 技能加點與寵物補給增強器 v1.42.5（Mark Jheng；三欄技能樹、一鍵點滿、寵物飼料補給）', store.get('skillPlus', true), (v) => { store.set('skillPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('內建：PQ 地點與戰況增強器（Mark Jheng；地點面板重製、彈出式選圖、傳送費、MVP 狀態、傳送之陣一鍵前往）', store.get('locationPlus', true), (v) => { store.set('locationPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('屬性目標值、▲▼ 與技能＋−長按連點', store.get('statAssist', true), (v) => { store.set('statAssist', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('背包長按物品：本角設定、→ 全角色、☑ 複選', store.get('itemMenu', true), (v) => { store.set('itemMenu', v); pushPlus(); }));
         body.append(check('配置檔「→ 全角色」按鈕', store.get('profileAll', true), (v) => { store.set('profileAll', v); pushPlus(); }));
         body.append(check('道具設定「隨地圖自動設定」區塊', store.get('mapItemsUi', true), (v) => { store.set('mapItemsUi', v); pushPlus(); }));
