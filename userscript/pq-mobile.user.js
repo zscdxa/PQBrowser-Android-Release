@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.3
+// @version      0.11.4
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.3';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.4';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 6;
   const slotLabel = (s) => '角色 ' + String(s).slice(1);
@@ -22863,13 +22863,16 @@
     if (zeny == null) return { done: false, skipped: false, message: '讀不到身上的 Zeny' };
     const keep = Math.max(Math.max(0, keep0), below > 0 ? below : 0);   // 「低於多少就領」比保留高時以較高的為準
     const withdraw = below > 0 && zeny < below;
-    if (zeny <= keep && !withdraw) return { done: false, skipped: true, message: below > 0 ? `身上 ${fmt(zeny)}，在 ${fmt(Math.min(below, keep))}～${fmt(keep)} 之間，不用存也不用領` : `身上 ${fmt(zeny)}，沒有超過保留的 ${fmt(keep)}` };
+    // 保險（電腦版 v0.28.4 同步）：掛機因為錢不夠被遊戲停下（付不起傳送費／補給）時，就算沒設定「低於多少就領」也領錢再重新開始掛機
+    const rescue = !withdraw && b.moneyStop === true;
+    if (zeny <= keep && !withdraw && !rescue) return { done: false, skipped: true, message: below > 0 ? `身上 ${fmt(zeny)}，在 ${fmt(Math.min(below, keep))}～${fmt(keep)} 之間，不用存也不用領` : `身上 ${fmt(zeny)}，沒有超過保留的 ${fmt(keep)}` };
     if (b.town !== true) return { done: false, skipped: true, message: `在【${b.map || '?'}】，不是城鎮，沒有存` };
     if (b.dead) return { done: false, skipped: true, message: '角色死亡中，沒有存' };
     const fee = Number.isSafeInteger(b.fee) ? b.fee : 0;
-    if (withdraw) {
+    if (withdraw || rescue) {
       const store = Number.isSafeInteger(b.storageZeny) ? b.storageZeny : 0;
-      const take = Math.min(Math.max(0, store), Math.max(0, keep - zeny + fee));
+      const take = rescue ? Math.min(Math.max(0, store), Math.max(keep - zeny, 100000) + fee)   // 缺錢停下：補到身上保留，至少 10 萬
+        : Math.min(Math.max(0, store), Math.max(0, keep - zeny + fee));
       if (take <= fee) return { done: false, skipped: true, message: store <= fee ? '倉庫裡沒有錢可以領' : '不用領' };
       const wd = await meApi('command', { command: { type: 'storageZeny', action: 'withdraw', amount: take } });
       const now = Number.isSafeInteger(wd.zeny) ? wd.zeny : null;
