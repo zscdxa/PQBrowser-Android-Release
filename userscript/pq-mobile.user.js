@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.4
+// @version      0.11.5
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.4';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.5';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 6;
   const slotLabel = (s) => '角色 ' + String(s).slice(1);
@@ -7212,6 +7212,140 @@
 
   }
   if (store.get('statusPicker', true)) { try { runStatusPicker(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  // v0.11.5：地圖下拉選單改用網頁內清單（手機原生選單遇到 MVP 狀態更新會一直跳回最上面；和 Android 共用 select_picker.js）
+  function runSelectPicker() {
+// 手機版地圖選單（Android v0.17.5／iOS 腳本 v0.11.5，兩個版本共用）
+// 使用者回報：手機 Chrome 在「加入輪替的地圖」等地圖下拉選單往下拉，會一直跳回最上面。
+// 原因：遊戲選單裡有 MVP 的地圖後面會寫「活著／還要多久重生」，這段文字定時更新，手機的原生下拉選單只要內容一變就整份重畫、捲回最上面。
+// 做法：在觸控裝置點「地圖」下拉選單時，不打開原生選單，改開一個網頁內的清單（一樣有分區、MVP 狀態，即時更新但不會跳）；
+// 點一項就像在原本的選單選它（設定選單的值並送出 change 事件）。不改遊戲選單本身、不連網、不讀寫 Cookie／儲存空間。
+(() => {
+  const FLAG = '__PQ_SELECT_PICKER__';
+  if (location.hostname !== 'playpq.com') return;
+  if (window[FLAG]) return;
+  window[FLAG] = true;
+
+  const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const isMapSelect = (sel) => !!sel && sel.tagName === 'SELECT' && !sel.disabled && !sel.multiple &&
+    /地圖/.test(sel.getAttribute('aria-label') || '') && sel.options.length >= 10;
+  const txt = (e) => (e && e.textContent ? e.textContent.replace(/\s+/g, ' ').trim() : '');
+  const mk = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
+
+  let open = null;   // { sel, box, list, rows: Map(value → button), obs, q }
+  function close() {
+    if (!open) return;
+    open.obs.disconnect();
+    open.box.remove();
+    open = null;
+  }
+  function pick(sel, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(sel, value);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    close();
+  }
+  // 依原本選單的分區與選項畫出清單；只有內容變了才改文字（捲動位置不動）
+  function render() {
+    if (!open) return;
+    if (!open.sel.isConnected) { close(); return; }
+    const sel = open.sel, list = open.list, q = open.q.value.trim();
+    const shape = [];
+    for (const ch of sel.children) {
+      if (ch.tagName === 'OPTGROUP') shape.push('g:' + ch.label + ':' + [...ch.children].map((o) => o.value).join(','));
+      else if (ch.tagName === 'OPTION') shape.push('o:' + ch.value);
+    }
+    const key = shape.join('|') + '#' + q + '#' + sel.value;
+    if (open.key !== key) {
+      open.key = key;
+      const top = list.scrollTop;
+      list.replaceChildren();
+      open.rows = new Map();
+      const addOpt = (o, indent) => {
+        if (o.value === '') return;
+        const label = txt(o);
+        if (q && !label.includes(q)) return;
+        const b = mk('button', 'display:flex;width:100%;align-items:center;gap:8px;text-align:left;padding:10px 12px;padding-left:' + (indent ? 22 : 12) +
+          'px;border:0;border-bottom:1px solid rgba(127,127,127,.2);background:none;color:inherit;font:inherit;cursor:pointer', '');
+        b.type = 'button';
+        const t = mk('span', 'flex:1', label);
+        const mark = mk('span', 'opacity:.8', o.value === sel.value ? '✓' : '');
+        b.append(t, mark);
+        if (o.disabled) { b.disabled = true; b.style.opacity = '.45'; }
+        b.addEventListener('click', () => pick(sel, o.value));
+        list.append(b);
+        open.rows.set(o.value, t);
+      };
+      for (const ch of sel.children) {
+        if (ch.tagName === 'OPTGROUP') {
+          const opts = [...ch.children].filter((o) => o.tagName === 'OPTION' && (!q || txt(o).includes(q)));
+          if (!opts.length) continue;
+          list.append(mk('div', 'padding:8px 12px 4px;font-weight:bold;opacity:.75;position:sticky;top:0;background:var(--face,#1f2533)', ch.label));
+          for (const o of opts) addOpt(o, true);
+        } else if (ch.tagName === 'OPTION') addOpt(ch, false);
+      }
+      if (!list.children.length) list.append(mk('div', 'padding:12px;opacity:.7', '找不到符合的地圖'));
+      list.scrollTop = top;
+      return;
+    }
+    // 結構沒變：只更新文字（MVP 狀態）
+    for (const o of sel.options) {
+      const t = open.rows.get(o.value);
+      if (t) { const s = txt(o); if (t.textContent !== s) t.textContent = s; }
+    }
+  }
+  function show(sel) {
+    close();
+    const box = mk('div', 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center');
+    const panel = mk('div', 'width:min(440px,94vw);max-height:82vh;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;' +
+      'background:var(--face,#1f2533);color:var(--text,#e5e7eb);font:15px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)');
+    const head = mk('div', 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(127,127,127,.35)');
+    head.append(mk('b', 'flex:1', sel.getAttribute('aria-label') || '選擇地圖'));
+    const x = mk('button', 'border:0;background:none;color:inherit;font-size:20px;padding:0 6px;cursor:pointer', '✕');
+    x.type = 'button';
+    x.addEventListener('click', close);
+    head.append(x);
+    const q = mk('input', 'margin:8px 12px;padding:6px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.5);background:rgba(255,255,255,.08);color:inherit;font:inherit');
+    q.type = 'search';
+    q.placeholder = '搜尋地圖名稱…';
+    const list = mk('div', 'overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1');
+    panel.append(head, q, list);
+    box.append(panel);
+    box.addEventListener('click', (e) => { if (e.target === box) close(); });
+    document.body.append(box);
+    const obs = new MutationObserver(() => render());
+    obs.observe(sel, { subtree: true, childList: true, characterData: true, attributes: true });
+    open = { sel, box, list, rows: new Map(), obs, q, key: '' };
+    q.addEventListener('input', render);
+    render();
+  }
+
+  // 觸控點地圖下拉選單：擋下原生選單，改開網頁內清單（滑動經過選單不算點）
+  let start = null;
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches && e.touches[0];
+    start = t ? { x: t.clientX, y: t.clientY, sel: e.target instanceof Element ? e.target.closest('select') : null } : null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', (e) => {
+    const s = start;
+    start = null;
+    if (!s || !isMapSelect(s.sel)) return;
+    const t = e.changedTouches && e.changedTouches[0];
+    if (t && Math.abs(t.clientX - s.x) + Math.abs(t.clientY - s.y) > 12) return;
+    e.preventDefault();
+    s.sel.blur();
+    show(s.sel);
+  }, { capture: true, passive: false });
+  // 有些手機點選單是用滑鼠事件打開：觸控裝置上一樣擋下
+  document.addEventListener('mousedown', (e) => {
+    const sel = e.target instanceof Element ? e.target.closest('select') : null;
+    if (!coarse() || !isMapSelect(sel)) return;
+    e.preventDefault();
+    show(sel);
+  }, true);
+})();
+
+  }
+  try { runSelectPicker(); } catch (e) { /* 出錯不影響本腳本 */ }
   // v0.7.0：配置檔名稱自動帶入、怪物控制「全部加入」（和電腦版、Android 共用）
   function runProfileName() {
 // 配置檔名稱自動帶入（電腦版 v0.27.38 移植到 Android v0.13.0）
