@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.5
+// @version      0.11.6
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.5';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.6';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 6;
   const slotLabel = (s) => '角色 ' + String(s).slice(1);
@@ -21149,6 +21149,1791 @@
   }
   if (store.get('locationPlus', true)) { try { runLocation(); } catch (e) { /* 出錯不影響本腳本 */ } }
 
+  // v0.11.6 推薦腳本內建（和電腦版推薦腳本、Android 同一份，原樣放入；在面板「⭐ 推薦腳本」開關，重新整理後生效）
+  //   不要和 Stay／Userscripts 裡另外裝的同一支一起開（會變成兩份一起動作）
+  function runLite() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 火狐省資源模式
+// 原始 @namespace    pq-firefox-lite
+// 原始 @version      1.0.0
+// 原始 @description  給 Firefox（Violentmonkey／Tampermonkey）玩 P文字冒險Q 用：遊戲開始前先把遊戲自己的顯示設定改成省資源（關下雪、3D 特效、背景音樂音效，戰鬥訊息只留 100 行、文字直接顯示），再關掉畫面動畫，減少記憶體和卡頓。右側「⚡」按鈕可以逐項開關。只改這台電腦瀏覽器裡的顯示設定，不送任何指令、不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-start
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const PREF_KEY = 'pq-firefox-lite-v1';   // 這支腳本自己的開關
+  const GAME_KEY = 'ro-idle:display';      // 遊戲自己的顯示設定（遊戲開始時讀一次）
+
+  // 每一項：遊戲設定要改成什麼值；default＝第一次使用時要不要開
+  const OPTIONS = [
+    { id: 'snow', label: '關閉下雪特效', tip: '畫面上一直在動的雪花（全畫面重畫，很吃效能）', patch: { snow: false }, def: true },
+    { id: 'fx3d', label: '關閉 3D 特效', tip: '觀看、娛樂城等 3D 畫面改用一般顯示（不載入 3D 繪圖）', patch: { fx3d: false }, def: true },
+    { id: 'lines', label: '戰鬥訊息只保留 100 行', tip: '遊戲預設 300 行；畫面上的行數越多越吃記憶體', patch: { displayLines: 100 }, def: true },
+    { id: 'instant', label: '戰鬥訊息直接顯示', tip: '不做一行一行跑出來的效果（省下每個畫面的計算）', patch: { textSpeed: 'instant' }, def: true },
+    { id: 'sound', label: '關閉背景音樂和音效', tip: '背景音樂、聊天室音樂、音效、同伴歌聲音效', patch: { bgm: false, loungeBgm: false, sfx: false, allySongSfx: false }, def: true },
+    { id: 'power', label: '開啟遊戲的省電模式', tip: '一段時間沒操作時遊戲畫面自動減少更新', patch: { powerSave: true }, def: true },
+    { id: 'avatar', label: '不顯示人物形象圖', tip: '狀態欄的人物圖（要載入很多圖片）', patch: { showAvatar: false }, def: false },
+    { id: 'petlook', label: '觀看不顯示寵物', tip: '查看別人時不畫寵物', patch: { showPetInLook: false }, def: false },
+    { id: 'anim', label: '關閉畫面動畫', tip: '按鈕、光環、跳出提示等 CSS 動畫和漸變效果（這支腳本加的樣式）', css: true, def: true },
+  ];
+
+  function loadPrefs() {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) { p = {}; }
+    const out = {};
+    for (const o of OPTIONS) out[o.id] = typeof p[o.id] === 'boolean' ? p[o.id] : o.def;
+    return out;
+  }
+  function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (e) { /* 存不了就只在這次有效 */ } }
+  let prefs = loadPrefs();
+
+  // ── 1. 遊戲開始前改遊戲的顯示設定（遊戲讀到的就是省資源的值；之後遊戲自己存檔也會照這個存） ──
+  function patchGame() {
+    let cur = {};
+    try { cur = JSON.parse(localStorage.getItem(GAME_KEY) || '{}') || {}; } catch (e) { cur = {}; }
+    if (typeof cur !== 'object' || Array.isArray(cur)) cur = {};
+    let changed = false;
+    for (const o of OPTIONS) {
+      if (!o.patch || !prefs[o.id]) continue;
+      for (const [k, v] of Object.entries(o.patch)) if (cur[k] !== v) { cur[k] = v; changed = true; }
+    }
+    if (changed) { try { localStorage.setItem(GAME_KEY, JSON.stringify(cur)); } catch (e) { /* 存不了就算了 */ } }
+    return changed;
+  }
+  patchGame();
+
+  // ── 2. 關閉畫面動畫（動畫時間設成 0，停在最後的樣子，不會讓等動畫結束的畫面卡住） ──
+  const ANIM_CSS = `
+html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-anim] *::after {
+  animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}`;
+  const UI_CSS = `
+#pq-lite-btn { position: fixed; right: 12px; top: calc(50% + 46px); z-index: 2147483000; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 1px solid #8ea3bd; background: rgba(43, 50, 69, .9); color: #ffd54a; font-size: 16px; line-height: 32px; cursor: pointer; opacity: .7;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+#pq-lite-btn:hover { opacity: 1; }
+#pq-lite-panel { position: fixed; right: 54px; top: calc(50% - 160px); z-index: 2147483001; width: 340px; max-width: 92vw; padding: 10px 12px;
+  border: 1px solid #556; border-radius: 8px; background: #1f2533; color: #e5e7eb; font: 13px/1.5 "Microsoft JhengHei", sans-serif;
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+#pq-lite-panel label { display: flex; gap: 6px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
+#pq-lite-panel label small { display: block; opacity: .7; font-size: 11px; }
+#pq-lite-panel button { padding: 3px 10px; border-radius: 4px; border: 1px solid #778; background: #2b3245; color: #fff; cursor: pointer; }
+#pq-lite-panel .pq-lite-go { background: #2f5d9e; }
+`;
+  function root() { return document.documentElement; }
+  function addCss(id, text) {
+    if (!root() || document.getElementById(id)) return;
+    const st = document.createElement('style');
+    st.id = id; st.textContent = text;
+    (document.head || root()).append(st);
+  }
+  function applyAnim() { if (root()) root().toggleAttribute('data-pq-lite-anim', !!prefs.anim); }
+
+  // 極簡瀏覽器等會在 <html> 建立前就執行：等 <html> 出現再加樣式
+  const boot = () => { if (!root()) { setTimeout(boot, 5); return; } addCss('pq-lite-anim-css', ANIM_CSS); addCss('pq-lite-ui-css', UI_CSS); applyAnim(); };
+  boot();
+
+  // ── 3. 設定按鈕與面板 ──
+  let panel = null;
+  function togglePanel() {
+    if (panel) { panel.remove(); panel = null; return; }
+    panel = document.createElement('div');
+    panel.id = 'pq-lite-panel';
+    const title = document.createElement('div');
+    title.style.cssText = 'display:flex;align-items:center;margin-bottom:6px';
+    const b = document.createElement('b'); b.textContent = '⚡ 省資源模式'; b.style.fontSize = '14px';
+    const close = document.createElement('button'); close.textContent = '關閉'; close.style.marginLeft = 'auto';
+    close.addEventListener('click', togglePanel);
+    title.append(b, close);
+    panel.append(title);
+    const draft = { ...prefs };
+    for (const o of OPTIONS) {
+      const l = document.createElement('label');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!draft[o.id];
+      cb.addEventListener('change', () => { draft[o.id] = cb.checked; });
+      const span = document.createElement('span'); span.textContent = o.label;
+      const small = document.createElement('small'); small.textContent = o.tip; span.append(small);
+      l.append(cb, span);
+      panel.append(l);
+    }
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;margin-top:8px;align-items:center';
+    const go = document.createElement('button'); go.className = 'pq-lite-go'; go.textContent = '套用並重新整理';
+    go.addEventListener('click', () => {
+      prefs = draft; savePrefs(prefs);
+      patchGame();   // 新打勾的項目寫進遊戲設定（取消打勾的項目不會改回去，請到遊戲的設定自己打開）
+      location.reload();
+    });
+    const note = document.createElement('small');
+    note.style.cssText = 'opacity:.7;font-size:11px';
+    note.textContent = '取消打勾＝這支腳本不再強制，要恢復請到遊戲設定裡打開。';
+    row.append(go);
+    panel.append(row, note);
+    document.body.append(panel);
+  }
+  let started = false;
+  const ready = () => {
+    if (started) return;
+    if (!document.body) { setTimeout(ready, 50); return; }
+    started = true;
+    if (document.getElementById('pq-lite-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'pq-lite-btn'; btn.type = 'button'; btn.textContent = '⚡';
+    btn.title = '省資源模式設定';
+    btn.setAttribute('aria-label', '省資源模式設定');
+    btn.addEventListener('click', togglePanel);
+    document.body.append(btn);
+  };
+  if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
+  if (window.__PQLITE_TEST__) window.__PQLITE_TEST__.api = { patchGame, loadPrefs, OPTIONS };
+})();
+
+  }
+  function runHideIcons() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 隱藏物品圖片
+// 原始 @namespace    pq-hide-item-icons
+// 原始 @version      1.2.1
+// 原始 @description  背包、倉庫畫面不顯示物品圖片，只留名稱和數量。畫面右側中間有一顆「🖼」按鈕（「背包」「倉庫」視窗標題列也有），可以隨時切換顯示／隱藏，會記住設定。只改畫面樣式，不送任何指令、不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-start
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const KEY = 'pq-hide-item-icons-v1';
+  const ATTR = 'data-pq-hide-item-icons';   // <html> 上：on／off
+  const SCOPE = 'data-pq-noicon';           // 背包、倉庫視窗上
+  const PANELS = ['背包', '倉庫'];           // 視窗標題（開頭符合就算）
+  let on = true;
+  try { on = localStorage.getItem(KEY) !== 'off'; } catch (e) { /* 讀不到就預設隱藏 */ }
+
+  // 1.1.0：舊版畫面的物品圖示是 <img class="shrink-0 inline-block align-middle" loading="lazy">，
+  // 和技能圖示同一種寫法，所以只在「背包」「倉庫」視窗裡面藏（這兩個視窗裡只有物品圖）。
+  // 新版畫面的物品格子圖片沒有 class（技能、怪物圖示都有），全部藏；格子裡本來就有名稱。
+  const CSS = `
+html[${ATTR}="on"] [${SCOPE}] img[loading="lazy"][decoding="async"] { display: none !important; }
+html[${ATTR}="on"] img[loading="lazy"][decoding="async"]:not([class]) { display: none !important; }
+html[${ATTR}="on"] img[data-pq-item-icon] { display: none !important; }
+html[${ATTR}="on"] .ui2-cell-labeled { justify-content: center; min-height: 28px; }
+html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit-line-clamp: 3; }
+.pq-hide-icons-btn { margin-left: 8px; padding: 0 6px; height: 18px; line-height: 16px; font-size: 11px; border-radius: 3px;
+  border: 1px solid #8ea3bd; background: #fff; color: #1f2a44; cursor: pointer; vertical-align: middle; }
+.pq-hide-icons-btn.off { background: #e8ecf5; color: #6b7491; }
+#pq-hide-icons-float { position: fixed; right: 12px; top: 50%; z-index: 2147483000; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 1px solid #8ea3bd; background: rgba(43, 50, 69, .9); color: #fff; font-size: 16px; line-height: 32px; cursor: pointer; opacity: .7;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+#pq-hide-icons-float:hover { opacity: 1; }
+#pq-hide-icons-float.off { background: rgba(140, 148, 165, .8); text-decoration: line-through; }
+`;
+
+  const label = () => (on ? '🖼 圖片：隱藏' : '🖼 圖片：顯示');
+  function apply() {
+    if (!document.documentElement) return;   // 1.2.1：極簡瀏覽器在網頁剛建立時就執行，這時 <html> 還不存在
+    document.documentElement.setAttribute(ATTR, on ? 'on' : 'off');
+    const f = document.getElementById('pq-hide-icons-float');
+    if (f) { f.classList.toggle('off', !on); f.title = on ? '物品圖片已隱藏（按一下顯示）' : '物品圖片顯示中（按一下隱藏）'; }
+    for (const b of document.querySelectorAll('.pq-hide-icons-btn')) {
+      if (b.textContent !== label()) b.textContent = label();   // 沒變就不要改，不然會一直觸發畫面變動
+      b.classList.toggle('off', !on);
+      b.title = on ? '物品圖片已隱藏（按一下顯示）' : '物品圖片顯示中（按一下隱藏）';
+    }
+  }
+  function toggle(ev) {
+    ev.preventDefault(); ev.stopPropagation();
+    on = !on;
+    try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) { /* 存不了就只在這次有效 */ }
+    apply();
+  }
+
+  function addStyle() {
+    if (!document.documentElement || document.getElementById('pq-hide-icons-style')) return;
+    const st = document.createElement('style');
+    st.id = 'pq-hide-icons-style';
+    st.textContent = CSS;
+    (document.head || document.documentElement).append(st);
+  }
+
+  // 找「背包」「倉庫」視窗：標題列（.xp-title）的 .caption 文字
+  // 1.2.0：物品圖示用遊戲畫面元件的資料判斷（圖示元件帶 itemId；技能、怪物圖示沒有），不管在哪個視窗都準
+  function fiberOf(el) {
+    for (const k in el) if (k.startsWith('__reactFiber$')) return el[k];
+    return null;
+  }
+  function isItemIcon(img) {
+    let f = fiberOf(img);
+    for (let i = 0; f && i < 6; i++, f = f.return) {
+      const p = f.memoizedProps;
+      if (p && typeof p === 'object' && Number.isInteger(p.itemId)) return true;
+      if (p && typeof p === 'object' && (p.skill !== undefined || p.monsterId !== undefined)) return false;
+    }
+    return false;
+  }
+  function markIcons() {
+    for (const img of document.querySelectorAll('img[loading="lazy"]:not([data-pq-icon-checked])')) {
+      img.setAttribute('data-pq-icon-checked', '');
+      if (isItemIcon(img)) img.setAttribute('data-pq-item-icon', '');
+    }
+  }
+  function addFloat() {
+    if (document.getElementById('pq-hide-icons-float')) return;
+    const b = document.createElement('button');
+    b.id = 'pq-hide-icons-float';
+    b.type = 'button';
+    b.textContent = '🖼';
+    b.setAttribute('aria-label', '切換物品圖片顯示');
+    b.addEventListener('click', toggle);
+    document.body.append(b);
+  }
+
+  function scan() {
+    if (!document.body) return;
+    addFloat();
+    markIcons();
+    for (const cap of document.querySelectorAll('.xp-title .caption, .xp-title')) {
+      const title = (cap.classList.contains('caption') ? cap.textContent : (cap.querySelector('.caption') || cap).textContent || '').trim();
+      if (!PANELS.some((p) => title.startsWith(p))) continue;
+      const bar = cap.closest('.xp-title');
+      const win = bar && (bar.closest('.xp-window, section, [role="dialog"]') || bar.parentElement);
+      if (!win) continue;
+      if (!win.hasAttribute(SCOPE)) win.setAttribute(SCOPE, '');
+      if (bar.querySelector('.pq-hide-icons-btn')) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pq-hide-icons-btn';
+      b.addEventListener('click', toggle);
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());   // 不要拖到視窗
+      (bar.querySelector('.caption') || bar).after(b);
+    }
+    apply();
+  }
+
+  // 1.2.1：等 <html> 出現就先加樣式（畫面不會先閃一下圖片）；之前在 <html> 還沒建立時就呼叫，整支腳本出錯沒有執行
+  const boot = () => { if (!document.documentElement) { setTimeout(boot, 5); return; } addStyle(); apply(); };
+  boot();
+  let pending = false;
+  const later = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; scan(); }, 200); };   // 合併成最多每 0.2 秒找一次
+  let started = false;
+  const ready = () => {
+    if (started) return;
+    if (!document.body) { setTimeout(ready, 50); return; }   // 等 <body> 出現
+    started = true;
+    scan();
+    new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
+  if (window.__PQHIDE_TEST__) window.__PQHIDE_TEST__.api = { apply, scan, isItemIcon, isOn: () => on };
+})();
+
+  }
+  function runAutoVend() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 自動擺攤
+// 原始 @namespace    pq-auto-vend
+// 原始 @version      1.5.2
+// 原始 @description  商人系（有手推車、學會露天商店）用：一模一樣的商品合成一列（大量同一件裝備也一次設好），可以鎖定自己設的價格；勾選手推車裡要賣的東西，一鍵依「所有城鎮攤位最低價」自動定價並開攤；可以設定賣完或被收攤後自動重新上架、擺攤中賣掉幾格就收攤補貨（在野外掛機時可以自動用蝴蝶翅膀回城上架、再回去掛機）。用遊戲自己的開攤指令（和遊戲「開攤」按鈕送的相同），不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-idle
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const PREF = 'pq-auto-vend-v1';      // { [角色id]: 計畫 }
+  const POS = 'pq-auto-vend-pos';
+  const PANEL_POS = 'pq-auto-vend-panel-pos';   // 1.1.0 面板可以拖曳，記住位置
+  const TICK_MS = 60000, GAP_MS = 800, FAIL_COOLDOWN = 180000;
+  const STEP_MS = 3000, STOP_WAIT = 120000, TOWN_WAIT = 40000;   // 1.2.0 自動回城上架（間隔 1.3.0 起由玩家設定：plan.townGap 分鐘）
+  const TOWN_LAST = 'pq-auto-vend-town';   // { [角色id]: 上次自動回城的時間 }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ID = (v) => Number.isSafeInteger(v) && v > 0 && v < 1e12;
+  const T = window.__PQVEND_TEST__;   // 測試用（正式遊戲頁面沒有）
+  const origFetch = window.fetch.bind(window);
+
+  // ── 遊戲資料：目前角色的即時狀態（遊戲自己的 store，只讀）、道具／地圖資料 ──
+  function assetUrls() {
+    const set = new Set();
+    for (const e of performance.getEntriesByType('resource')) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(e.name)) set.add(e.name);
+    for (const s of document.scripts) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(s.src || '')) set.add(s.src);
+    return [...set];
+  }
+  let store = null, storeTried = 0;
+  async function findStore() {
+    if (store) return store;
+    if (T && T.store) { store = T.store; return store; }
+    if (Date.now() - storeTried < 5000) return null;
+    storeTried = Date.now();
+    for (const u of assetUrls()) {
+      let m;
+      try { m = await import(u); } catch (e) { continue; }
+      for (const v of Object.values(m)) {
+        if (!v || typeof v.getState !== 'function') continue;
+        let st = null;
+        try { st = v.getState(); } catch (e) { st = null; }
+        if (st && typeof st === 'object' && 'characterId' in st && 'snapshot' in st && 'commandRevision' in st) { store = v; return store; }
+      }
+    }
+    return null;
+  }
+  async function live() {
+    const st = await findStore();
+    if (!st) return null;
+    const s = st.getState();
+    const id = Number(s.characterId);
+    return ID(id) && s.snapshot ? { id, snap: s.snapshot } : null;
+  }
+  // 1.5.0：遊戲畫面在背景（切到別的分頁、視窗縮小）或 20 分鐘沒操作時會暫停即時畫面，
+  //   這時遊戲裡的資料停住不會更新 → 每次判斷都直接向伺服器讀這隻角色最新的資料（和遊戲進入角色時讀的相同，只讀）
+  async function fresh() {
+    const L = await live();
+    if (!L) return null;
+    if (T && T.noFetchSnap) return L;
+    try {
+      const g = await req('GET', `/api/characters/${L.id}?deferCatchup=1`);
+      if (Number(g && g.characterId) === L.id && g.snapshot) return { id: L.id, snap: g.snapshot };
+    } catch (e) { /* 讀不到就用遊戲畫面的資料 */ }
+    return L;
+  }
+  let pack = null;
+  async function loadPack() {
+    if (pack) return pack;
+    if (T && T.pack) { pack = T.pack; return pack; }
+    const url = assetUrls().find((u) => /\/assets\/pack-[\w-]+\.js$/.test(u));
+    if (!url) throw new Error('讀不到遊戲資料檔');
+    const mod = await import(url);
+    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.maps) && Array.isArray(v.items));
+    if (!p) throw new Error('遊戲資料檔格式不同');
+    pack = {
+      items: new Map(p.items.filter((x) => x && Number.isSafeInteger(x.id)).map((x) => [x.id, x])),
+      town: new Set(p.maps.filter((x) => x && x.type === 'town').map((x) => x.id)),
+      names: new Map(p.maps.filter((x) => x && x.id != null).map((x) => [String(x.id), x.name])),
+    };
+    return pack;
+  }
+  const def = (iid) => (pack && pack.items.get(iid)) || {};
+  const mapName = (id) => (pack && pack.names.get(String(id))) || String(id || '？');
+
+  // ── 遊戲 API（同源；請求至少隔 0.8 秒） ──
+  let last = 0, level = null;
+  async function configLevel() {
+    if (level) return level;
+    if (T) { level = '11'; return level; }
+    for (const u of assetUrls()) {
+      const t = await (await origFetch(u, { credentials: 'same-origin' })).text();
+      const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+      if (!name) continue;
+      const v = new RegExp('\\[' + name[1].replace(/\$/g, '\\$') + '\\]:`(\\d{1,4})`').exec(t);
+      if (v) { level = v[1]; return level; }
+    }
+    throw new Error('讀不到遊戲的版本設定');
+  }
+  async function gap() { for (;;) { const w = last + GAP_MS - Date.now(); if (w <= 0) { last = Date.now(); return; } await sleep(w); } }
+  async function req(method, path, body) {
+    const headers = method === 'POST' ? { 'content-type': 'application/json', 'x-ro-client': '1', 'x-ro-config-level': await configLevel() } : {};
+    for (let attempt = 0; ; attempt++) {
+      await gap();
+      const r = await origFetch(path, { method, credentials: 'same-origin', headers, body: body ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch (e) { throw new Error(`伺服器回應格式不正確（HTTP ${r.status}）`); }
+      if (r.ok) return j;
+      const code = (j.error && j.error.code) || 'HTTP_' + r.status;
+      if (attempt === 0 && (code === 'RATE_LIMITED' || code === 'SERVER_BUSY')) { await sleep(5000); continue; }
+      throw new Error((j.error && j.error.message) || `請求失敗（${code}）`);
+    }
+  }
+  // 和遊戲「開攤」「收攤」按鈕送的相同
+  const command = (id, cmd) => req('POST', `/api/characters/${id}/commands`, {
+    commandId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(), command: cmd,
+  });
+
+  // ── 手推車裡能擺的東西（和遊戲開攤畫面相同的條件） ──
+  const cards = (x) => (Array.isArray(x.cards) ? x.cards.filter((c) => ID(Number(c))).map(Number) : []);
+  const keyOf = (x) => `${x.itemId}:${x.refine || 0}:${cards(x).join(',')}`;
+  const nameOf = (x) => `${x.refine ? `+${x.refine} ` : ''}${def(x.itemId).name || `道具 ${x.itemId}`}${cards(x).length ? `（鑲 ${cards(x).map((c) => def(c).name || c).join('、')}）` : ''}`;
+  function sellable(snap) {
+    const items = snap && snap.cart && Array.isArray(snap.cart.items) ? snap.cart.items : [];
+    return items.filter((x) => x && ID(x.uid) && ID(x.itemId) && !x.locked && !x.bound && !def(x.itemId).noTrade && !def(x.itemId).noVend);
+  }
+  const vendLevel = (snap) => Number(snap && snap.character && snap.character.skills && snap.character.skills.MC_VENDING) || 0;
+  const maxKinds = (snap) => 2 + vendLevel(snap);
+  function blockReason(snap) {
+    if (!snap) return '讀不到角色資料（請先進入遊戲）';
+    if (vendLevel(snap) < 1) return '需要學會商人的「露天商店」技能';
+    if (!snap.cart) return '需要先租用手推車（商品是手推車裡的物品）';
+    if (snap.buyStore) return '開著收購商店不能擺攤，請先收店';
+    return null;
+  }
+  const inTown = (snap) => !!(pack && snap && pack.town.has(snap.mapId));
+
+  // ── 每隻角色的計畫：攤位名稱、每種商品（勾選、數量、單價）、自動定價與自動上架設定 ──
+  const loadAll = () => { try { return JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { return {}; } };
+  const saveAll = (p) => { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* ignore */ } };
+  function getPlan(id) {
+    const p = loadAll()[id] || {};
+    const n = (v, d, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
+    return {
+      title: typeof p.title === 'string' && p.title.trim() ? p.title.slice(0, 36) : '便宜賣',
+      // 1.3.0 { 道具key: { on, lock, max, price } }：同道具、同精煉、同卡片算同一種（不管手推車裡分成幾堆）
+      //   on＝要賣；lock＝固定用自己設的單價（自動定價不改）；max＝這種一次最多上架幾個（0＝全部）
+      items: p.items && typeof p.items === 'object' ? p.items : {},
+      undercut: n(p.undercut, 1, 0, 1e9),        // 比最低價便宜幾 Zeny
+      floorMul: n(p.floorMul, 100, 0, 100000),   // 最低不低於 NPC 賣價 × floorMul%
+      noneMul: n(p.noneMul, 200, 1, 100000),     // 沒有人賣時：NPC 賣價 × noneMul%（記住的價格優先）
+      auto: !!p.auto,                            // 賣完／被收攤後自動重新上架
+      reprice: p.reprice !== false,              // 重新上架前重新依市場定價
+      autoTown: !!p.autoTown,                    // 1.2.0 在野外時自動用蝴蝶翅膀回城上架，上架後回去掛機
+      refill: n(p.refill, 0, 0, 12),
+      townGap: n(p.townGap, 30, 10, 1440),       // 1.3.0 自動回城上架：同一隻至少隔幾分鐘（玩家設定，10～1440，預設 30）             // 1.3.0 擺攤中空出幾格（賣完）就收攤重開補貨（0＝不補；人在城鎮時）
+    };
+  }
+  function putPlan(id, plan) { const all = loadAll(); all[id] = plan; saveAll(all); }
+
+  // ── 依市場定價：遊戲「搜尋所有城鎮的攤位」相同的查詢，同道具、同精煉、同卡片，排除自己的攤位 ──
+  async function marketLow(id, x) {
+    const q = def(x.itemId).name;
+    if (!q) return null;
+    const r = await req('GET', `/api/vending?q=${encodeURIComponent(q)}`);
+    let low = null;
+    for (const sh of (r && Array.isArray(r.shops) ? r.shops : [])) {
+      if (Number(sh.vendorId) === id) continue;
+      for (const it of (Array.isArray(sh.items) ? sh.items : [])) {
+        if (!it || Number(it.itemId) !== x.itemId || (it.refine || 0) !== (x.refine || 0) || cards(it).join(',') !== cards(x).join(',')) continue;
+        if (Number.isFinite(it.price) && (low === null || it.price < low)) low = it.price;
+      }
+    }
+    return low;
+  }
+  function priceFrom(plan, x, low) {
+    const sell = Number(def(x.itemId).sell) || 0;
+    const floor = Math.max(1, Math.ceil(sell * plan.floorMul / 100));
+    const saved = Number(plan.items[keyOf(x)] && plan.items[keyOf(x)].price) || 0;
+    let p;
+    if (low !== null) p = Math.max(floor, low - plan.undercut);
+    else p = saved > 0 ? saved : Math.max(floor, Math.ceil(Math.max(1, sell) * plan.noneMul / 100));
+    return Math.min(1e11, Math.max(1, Math.round(p)));
+  }
+  async function autoPrice(id, snap, plan, log) {
+    const done = new Set();
+    for (const x of sellable(snap)) {
+      const k = keyOf(x);
+      const e = plan.items[k];
+      if (!e || !e.on || done.has(k)) continue;
+      done.add(k);
+      if (e.lock && Number(e.price) >= 1) { log(`${nameOf(x)}：固定價格 ${Number(e.price).toLocaleString()} Zeny（不自動定價）`); continue; }
+      let low = null;
+      try { low = await marketLow(id, x); } catch (err) { log(`${nameOf(x)}：查不到市場價格（${err.message}）`); }
+      e.price = priceFrom(plan, x, low);
+      log(`${nameOf(x)}：${low === null ? '沒有其他攤位在賣' : `市場最低 ${low.toLocaleString()}`} → 定價 ${e.price.toLocaleString()} Zeny`);
+    }
+  }
+  // 1.3.0：一種商品分成很多堆（例如很多把一模一樣的裝備，每把各一格）時，一堆佔一格，依序擺到攤位放滿為止
+  function buildOrder(snap, plan, skipUids) {
+    const out = [], left = {};
+    for (const x of sellable(snap)) {
+      if (skipUids && skipUids.has(x.uid)) continue;
+      const k = keyOf(x), e = plan.items[k];
+      if (!e || !e.on || !(Number(e.price) >= 1)) continue;
+      if (!(k in left)) left[k] = e.max > 0 ? e.max : Infinity;
+      if (left[k] <= 0) continue;
+      const qty = Math.min(left[k], x.qty || 1);
+      left[k] -= qty;
+      out.push({ cartUid: x.uid, qty, price: Math.min(1e11, Math.round(Number(e.price))) });
+      if (out.length >= maxKinds(snap)) break;
+    }
+    return out;
+  }
+  // 擺攤中還有東西的格子（手推車裡還在、數量 > 0）
+  function liveSlots(snap) {
+    if (!snap.vend || !Array.isArray(snap.vend.items)) return [];
+    const cart = new Map(sellable(snap).map((x) => [x.uid, x]));
+    return snap.vend.items.filter((v) => v && Number(v.qty) > 0 && cart.has(v.cartUid));
+  }
+  async function openVend(id, snap, plan, log) {
+    const why = blockReason(snap);
+    if (why) throw new Error(why);
+    if (snap.vend) throw new Error('已經在擺攤了');
+    if (!inTown(snap)) throw new Error(`要在城鎮開攤（目前在 ${mapName(snap.mapId)}）`);
+    const items = buildOrder(snap, plan);
+    if (!items.length) throw new Error('沒有勾選的商品（或單價沒填）');
+    await command(id, { type: 'vendOpen', title: plan.title.trim().slice(0, 36), items });
+    log(`開攤「${plan.title}」：${items.length} 格、共 ${items.reduce((t, x) => t + x.qty, 0).toLocaleString()} 個`);
+  }
+
+  // ── 自動重新上架：每 60 秒看一次；沒在擺攤、人在城鎮、計畫裡的東西還在手推車 → 重新開攤 ──
+  let wasOpen = false, failAt = 0, fails = 0, busy = false;
+  const logLines = [];
+  function log(t) {
+    logLines.unshift(`${new Date().toTimeString().slice(0, 8)} ${t}`);
+    logLines.length = Math.min(logLines.length, 80);
+    if (ui) ui.renderLog();
+  }
+  // ── 1.2.0 自動回城上架：停止掛機 → 蝴蝶翅膀回儲存點 → 重新定價、開攤 → 原本在掛機就重新開始掛機 ──
+  const lastTown = (id) => { try { return Number((JSON.parse(localStorage.getItem(TOWN_LAST) || '{}') || {})[id]) || 0; } catch (e) { return 0; } };
+  const markTown = (id) => { try { const m = JSON.parse(localStorage.getItem(TOWN_LAST) || '{}') || {}; m[id] = Date.now(); localStorage.setItem(TOWN_LAST, JSON.stringify(m)); } catch (e) { /* ignore */ } };
+  function wingUid(snap) {
+    const worn = new Set(Object.values(snap.equipment || {}).filter(Number.isSafeInteger));
+    const w = (Array.isArray(snap.inventory) ? snap.inventory : []).find((x) => x && ID(x.uid) && !worn.has(x.uid) && def(x.itemId).name === '蝴蝶翅膀');
+    return w ? w.uid : 0;
+  }
+  async function waitLive(check, ms) {
+    for (let t = 0; t < ms; t += STEP_MS) {
+      await sleep(T && T.stepMs ? T.stepMs : STEP_MS);
+      const L = await fresh();
+      if (L && check(L.snap)) return L.snap;
+    }
+    return null;
+  }
+  async function townAndOpen(id, plan) {
+    const L = await fresh();
+    if (!L || L.id !== id) return;
+    let snap = L.snap;
+    const wing = wingUid(snap);
+    if (!wing) { fails++; failAt = Date.now(); log('攤位收了，但背包沒有蝴蝶翅膀，沒辦法自動回城上架（請在掛機補給加蝴蝶翅膀）'); return; }
+    markTown(id);
+    const wasRunning = !['stopped', 'dead'].includes(snap.activity || 'stopped');
+    const resume = async (msg) => {
+      if (!wasRunning) { log(msg); return; }
+      try { await command(id, { type: 'start' }); log(msg + '；已重新開始掛機'); } catch (e) { log(msg + '；重新開始掛機失敗：' + e.message); }
+    };
+    log(`🏪 攤位收了：${wasRunning ? '停止掛機，' : ''}用蝴蝶翅膀回城重新上架`);
+    try {
+      if (wasRunning) {
+        await command(id, { type: 'stop' });
+        snap = await waitLive((s) => (s.activity || 'stopped') === 'stopped', STOP_WAIT);
+        if (!snap) { await resume('等不到停止掛機（可能還在交戰），這次先不回城'); return; }
+      }
+      await command(id, { type: 'useItem', uid: wing });
+      snap = await waitLive((s) => inTown(s), TOWN_WAIT);
+      if (!snap) { await resume('用了蝴蝶翅膀，但等不到回到城鎮（儲存點要設在城鎮）'); return; }
+      await sleep(T && T.stepMs ? T.stepMs : STEP_MS);   // 剛到城鎮先等一下
+      const L2 = await fresh();
+      if (plan.reprice) { await autoPrice(id, L2.snap, plan, log); putPlan(id, plan); }
+      await openVend(id, L2.snap, plan, (t) => log('自動回城上架：' + t));
+      fails = 0; failAt = 0;
+      await resume('已重新上架');
+    } catch (e) {
+      fails++; failAt = Date.now();
+      await resume(`自動回城上架失敗（${e.message}）`);
+    }
+  }
+
+  async function tick() {
+    if (busy) return;
+    const L = await fresh();
+    if (!L) return;
+    await loadPack().catch(() => null);
+    const { id, snap } = L;
+    const plan = getPlan(id);
+    const open = !!snap.vend;
+    const justClosed = wasOpen && !open;
+    if (justClosed) log('攤位收起來了（賣完、手動收攤或太久沒操作）');
+    wasOpen = open;
+    if (justClosed && !plan.auto) log('沒有勾「賣完或被收攤後…自動重新上架」，所以不會自動上架');
+    if (ui) ui.renderStatus();
+    if (plan.auto && open && plan.refill > 0 && inTown(snap) && !blockReason(snap) && fails < 3 && !(failAt && Date.now() - failAt < FAIL_COOLDOWN)) {
+      const slots = liveSlots(snap);
+      const empty = maxKinds(snap) - slots.length;
+      const more = buildOrder(snap, plan, new Set(slots.map((v) => v.cartUid))).length;
+      if (empty >= plan.refill && more > 0) {
+        busy = true;
+        try {
+          log(`🔁 攤位空出 ${empty} 格：收攤補貨`);
+          await command(id, { type: 'vendClose' });
+          const s2 = await waitLive((x) => !x.vend, 30000);
+          if (!s2) throw new Error('等不到收攤');
+          if (plan.reprice) { await autoPrice(id, s2, plan, log); putPlan(id, plan); }
+          await openVend(id, s2, plan, (t) => log('補貨：' + t));
+          fails = 0; failAt = 0;
+        } catch (e) {
+          fails++; failAt = Date.now();
+          log(`補貨失敗（${e.message}）${fails >= 3 ? '，連續 3 次失敗，先停止自動上架' : '，3 分鐘後再試'}`);
+        } finally { busy = false; }
+        return;
+      }
+    }
+    if (!plan.auto || open || blockReason(snap)) return;
+    if (fails >= 3) return;
+    if (failAt && Date.now() - failAt < FAIL_COOLDOWN) return;
+    if (!buildOrder(snap, plan).length) return;
+    if (!inTown(snap)) {
+      if (!plan.autoTown) { if (justClosed) log('人在野外：沒有勾「在野外時自動回城上架」，所以不會回城（要回城請勾選後按「只存設定」，或直接按「開攤」）'); return; }
+      const wait = lastTown(id) + plan.townGap * 60000 - Date.now();
+      if (wait > 0) { if (justClosed) log(`人在野外：離上次自動回城還不到 ${plan.townGap} 分鐘，約 ${Math.ceil(wait / 60000)} 分鐘後回城上架`); return; }
+      busy = true;
+      try { await townAndOpen(id, plan); } finally { busy = false; }
+      return;
+    }
+    busy = true;
+    try {
+      if (plan.reprice) { await autoPrice(id, snap, plan, log); putPlan(id, plan); }
+      await openVend(id, snap, plan, (t) => log('自動上架：' + t));
+      fails = 0; failAt = 0;
+    } catch (e) {
+      fails++; failAt = Date.now();
+      log(`自動上架失敗（${e.message}）${fails >= 3 ? '，連續 3 次失敗，先停止自動上架（按「開攤」或重新整理會重新開始）' : '，3 分鐘後再試'}`);
+    } finally { busy = false; }
+  }
+
+  // ── 畫面：🏪 按鈕＋面板 ──
+  let ui = null;
+  function el(tag, css, text) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+  const BTN = 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer;font:inherit';
+  function numInput(v, w, min, max) { const i = el('input', `width:${w}px;padding:1px 4px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit`); i.type = 'number'; i.min = min; i.max = max; i.value = v; return i; }
+
+  function buildUi() {
+    // 1.4.1 按鈕放大成和「MVP 時刻表」一樣的方塊（圖示＋文字）
+    const btn = el('button', 'position:fixed;z-index:2147483000;width:58px;height:64px;padding:4px 2px;border-radius:12px;border:1px solid #8ea3bd;background:rgba(30,41,59,.95);color:#fff;cursor:grab;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:bold 13px/1.15 "Microsoft JhengHei",sans-serif');
+    btn.append(el('span', 'font-size:22px;line-height:1', '🏪'), el('span', '', '擺攤'));
+    btn.type = 'button'; btn.title = '自動擺攤（可以拖曳）'; btn.setAttribute('data-pq-vend', 'btn');
+    let pos = { right: 12, top: 220 };
+    try { pos = Object.assign(pos, JSON.parse(localStorage.getItem(POS) || '{}')); } catch (e) { /* ignore */ }
+    // 1.5.1：記住的位置跑到畫面外（視窗變小）時拉回畫面裡
+    const place = () => {
+      const r = Math.min(Math.max(0, window.innerWidth - 60), Math.max(0, pos.right)), t = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, pos.top));
+      btn.style.right = r + 'px'; btn.style.top = t + 'px';
+    };
+    window.addEventListener('resize', () => place());
+    place();
+    let drag = null, moved = false;
+    btn.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, r: pos.right, t: pos.top }; moved = false; btn.setPointerCapture && btn.setPointerCapture(e.pointerId); });
+    btn.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      pos = { right: Math.max(0, Math.min(window.innerWidth - 60, drag.r - dx)), top: Math.max(0, Math.min(window.innerHeight - 66, drag.t + dy)) };
+      place();
+    });
+    btn.addEventListener('pointerup', () => { if (drag && moved) { try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ } } drag = null; });
+    btn.addEventListener('click', () => { if (!moved) toggle(); });
+    document.body.append(btn);
+
+    let panel = null, status = null, listBox = null, logBox = null;
+    function toggle() {
+      if (panel) { panel.remove(); panel = null; return; }
+      panel = el('div', 'position:fixed;z-index:2147483001;right:80px;top:60px;width:560px;max-width:95vw;max-height:86vh;overflow:auto;padding:10px 12px;border:1px solid #556;border-radius:8px;background:#1f2533;color:#e5e7eb;font:13px/1.5 "Microsoft JhengHei",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)');
+      panel.setAttribute('data-pq-vend', 'panel');
+      const head = el('div', 'display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:move;user-select:none;touch-action:none');
+      head.title = '按住這裡可以拖曳視窗';
+      const close = el('button', BTN + ';margin-left:auto', '關閉'); close.addEventListener('click', toggle);
+      // 1.1.0 拖曳標題列移動面板，記住位置
+      try { const pp = JSON.parse(localStorage.getItem(PANEL_POS) || 'null'); if (pp && Number.isFinite(pp.left) && Number.isFinite(pp.top)) { panel.style.right = 'auto'; panel.style.left = Math.max(0, Math.min(window.innerWidth - 120, pp.left)) + 'px'; panel.style.top = Math.max(0, Math.min(window.innerHeight - 40, pp.top)) + 'px'; } } catch (e) { /* ignore */ }
+      let pd = null;
+      head.addEventListener('pointerdown', (e) => {
+        if (e.target instanceof Element && e.target.closest('button')) return;
+        const r = panel.getBoundingClientRect();
+        pd = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+        head.setPointerCapture && head.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      head.addEventListener('pointermove', (e) => {
+        if (!pd || !panel) return;
+        const l = Math.max(0, Math.min(window.innerWidth - 120, pd.l + e.clientX - pd.x));
+        const t = Math.max(0, Math.min(window.innerHeight - 40, pd.t + e.clientY - pd.y));
+        panel.style.right = 'auto'; panel.style.left = l + 'px'; panel.style.top = t + 'px';
+      });
+      const endDrag = () => {
+        if (!pd || !panel) { pd = null; return; }
+        pd = null;
+        try { localStorage.setItem(PANEL_POS, JSON.stringify({ left: parseFloat(panel.style.left) || 0, top: parseFloat(panel.style.top) || 0 })); } catch (e) { /* ignore */ }
+      };
+      head.addEventListener('pointerup', endDrag);
+      head.addEventListener('pointercancel', endDrag);
+      head.append(el('b', 'font-size:14px', '🏪 自動擺攤'), close);
+      status = el('div', 'margin-bottom:6px;padding:6px;border-radius:4px;background:#141925;font-size:12px', '讀取中…');
+      listBox = el('div', '', '');
+      logBox = el('pre', 'margin:6px 0 0;padding:6px;max-height:150px;overflow:auto;background:#141925;border-radius:4px;white-space:pre-wrap;font:12px/1.4 monospace');
+      panel.append(head, status, listBox, logBox);
+      document.body.append(panel);
+      render();
+    }
+    async function render() {
+      if (!panel) return;
+      const L = await fresh();
+      try { await loadPack(); } catch (e) { status.textContent = e.message; return; }
+      if (!L) { status.textContent = '讀不到角色資料（請先進入遊戲）'; listBox.textContent = ''; return; }
+      const { id, snap } = L;
+      const plan = getPlan(id);
+      renderStatus();
+      listBox.textContent = '';
+      const why = blockReason(snap);
+      if (why) { listBox.append(el('div', 'color:#f87171', why)); return; }
+      // 攤位名稱
+      const r1 = el('div', 'display:flex;gap:6px;align-items:center;margin:4px 0');
+      const title = el('input', 'flex:1;padding:2px 6px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit');
+      title.maxLength = 36; title.value = plan.title; title.placeholder = '攤位名稱（1–36 字）';
+      r1.append(el('span', '', '攤位名稱'), title);
+      // 商品
+      const goods = sellable(snap);
+      const cap = maxKinds(snap);
+      const tableWrap = el('div', 'max-height:260px;overflow:auto;border:1px solid #3a4256;border-radius:4px;margin:4px 0');
+      const t = el('table', 'width:100%;border-collapse:collapse;font-size:12px');
+      const hr = el('tr', 'background:#2a3142');
+      for (const h of ['賣', '手推車的商品（一模一樣的合成一列）', '最多上架（0＝全部）', '單價', '🔒固定價']) hr.append(el('th', 'padding:3px 4px;text-align:left;font-weight:normal;opacity:.8', h));
+      t.append(hr);
+      const kinds = new Map();
+      for (const x of goods) {
+        const k = keyOf(x);
+        if (!kinds.has(k)) kinds.set(k, { x, total: 0, stacks: 0, qtys: [] });
+        const g = kinds.get(k); g.total += x.qty || 1; g.stacks++; g.qtys.push(x.qty || 1);
+      }
+      const rows = [];
+      for (const [k, g] of kinds) {
+        const e = plan.items[k] || {};
+        const tr = el('tr', 'border-top:1px solid #2f3647');
+        const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!e.on;
+        const qty = numInput(e.max || 0, 64, 0, g.total);
+        const price = numInput(e.price || '', 110, 1, 1e11); price.placeholder = '單價';
+        const lock = el('input'); lock.type = 'checkbox'; lock.checked = !!e.lock; lock.title = '打勾＝一直用自己填的單價，自動定價、重新上架都不改';
+        const sell = Number(def(g.x.itemId).sell) || 0;
+        const td = el('td', 'padding:3px 4px'); td.append(cb);
+        const nm = el('td', 'padding:3px 4px', `${nameOf(g.x)} ×${g.total.toLocaleString()}`);
+        nm.append(el('div', 'font-size:10px;opacity:.6', (g.stacks > 1 ? `分成 ${g.stacks} 堆（一堆佔攤位一格）・` : '') + (sell > 0 ? `NPC 賣價 ${sell.toLocaleString()}` : 'NPC 不收')));
+        const tq = el('td', 'padding:3px 4px'); tq.append(qty);
+        const tp = el('td', 'padding:3px 4px'); tp.append(price);
+        const tl = el('td', 'padding:3px 4px;text-align:center'); tl.append(lock);
+        tr.append(td, nm, tq, tp, tl);
+        t.append(tr);
+        rows.push({ k, cb, qty, price, lock, g });
+      }
+      // 1.4.0 一次勾選：照順序勾到攤位格子放滿（最多 cap 格）；上面顯示已經用掉幾格
+      const slotsOf = (r) => {   // 這一種會佔幾格（一堆一格，有填「最多上架」就到數量為止）
+        const max = Math.max(0, Math.round(Number(r.qty.value) || 0));
+        if (!max) return r.g.stacks;
+        let left = max, n = 0;
+        for (const q of r.g.qtys) { if (left <= 0) break; left -= q; n++; }
+        return n;
+      };
+      const counter = el('span', 'font-size:12px;margin-left:auto');
+      const recount = () => {
+        const used = rows.filter((r) => r.cb.checked).reduce((t, r) => t + slotsOf(r), 0);
+        counter.textContent = `已勾 ${rows.filter((r) => r.cb.checked).length} 種、要用 ${Math.min(used, cap)} / ${cap} 格` + (used > cap ? `（超過的 ${used - cap} 格這次擺不下，賣完補貨時再上）` : '');
+        counter.style.color = used > cap ? '#fbbf24' : '';
+      };
+      const pickBar = el('div', 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0');
+      const bFill = el('button', BTN, `☑ 一次勾選（照順序勾到 ${cap} 格）`);
+      const bNone = el('button', BTN, '全不選');
+      bFill.title = '從上往下勾，勾到攤位格子放滿為止（一模一樣的裝備一把佔一格）';
+      bFill.addEventListener('click', () => {
+        let used = 0;
+        for (const r of rows) {
+          if (used >= cap) { r.cb.checked = false; continue; }
+          r.cb.checked = true; used += slotsOf(r);
+        }
+        recount();
+      });
+      bNone.addEventListener('click', () => { for (const r of rows) r.cb.checked = false; recount(); });
+      pickBar.append(bFill, bNone, counter);
+      for (const r of rows) { r.cb.addEventListener('change', recount); r.qty.addEventListener('input', recount); }
+      recount();
+      tableWrap.append(t);
+      if (!goods.length) tableWrap.append(el('div', 'padding:8px;opacity:.7', '手推車裡沒有可以擺攤的東西（上鎖、綁定、不能交易的不能擺）'));
+      // 定價規則
+      const r2 = el('div', 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:12px');
+      const under = numInput(plan.undercut, 70, 0, 1e9), floor = numInput(plan.floorMul, 60, 0, 100000), none = numInput(plan.noneMul, 60, 1, 100000);
+      r2.append(el('span', '', '自動定價：比市場最低價便宜'), under, el('span', '', 'Zeny；最低不低於 NPC 賣價的'), floor, el('span', '', '%；沒有人賣時用上次的價格，沒有就用 NPC 賣價的'), none, el('span', '', '%'));
+      // 自動上架
+      const r3 = el('div', 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0;font-size:12px');
+      const auto = el('input'); auto.type = 'checkbox'; auto.checked = plan.auto;
+      const rep = el('input'); rep.type = 'checkbox'; rep.checked = plan.reprice;
+      const l1 = el('label', 'display:flex;gap:4px;align-items:center;cursor:pointer'); l1.append(auto, '賣完或被收攤後，人在城鎮時自動重新上架（每 60 秒檢查）');
+      const l2 = el('label', 'display:flex;gap:4px;align-items:center;cursor:pointer'); l2.append(rep, '重新上架前先依市場重新定價');
+      const tw = el('input'); tw.type = 'checkbox'; tw.checked = plan.autoTown;
+      const gapIn = numInput(plan.townGap, 56, 10, 1440);
+      const l3 = el('label', 'display:flex;flex-wrap:wrap;gap:4px;align-items:center'); l3.append(tw, '在野外時自動回城上架：停止掛機 → 蝴蝶翅膀回儲存點 → 上架 → 回去掛機；同一隻至少隔', gapIn, '分鐘（10～1440）');
+      l3.title = '需要：背包帶蝴蝶翅膀、儲存點在城鎮、SP 30；要先勾「自動重新上架」';
+      const refill = numInput(plan.refill, 46, 0, 12);
+      const l4 = el('label', 'display:flex;gap:4px;align-items:center'); l4.append('擺攤中（人在城鎮）空出', refill, '格以上就收攤補貨（0＝不補；每次重開消耗 SP 30）');
+      r3.append(l1, l2, l3, l4);
+      // 按鈕
+      const r4 = el('div', 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0');
+      const bPrice = el('button', BTN, '💲 依市場自動定價（勾選的）');
+      const bOpen = el('button', BTN + ';background:#2f5d9e', '開攤');
+      const bClose = el('button', BTN, '收攤');
+      const bSave = el('button', BTN, '只存設定');
+      r4.append(bPrice, bOpen, bClose, bSave, el('span', 'font-size:11px;opacity:.7', `攤位最多 ${cap} 格；開攤消耗 SP 30，要在城鎮`));
+      listBox.append(r1, pickBar, tableWrap, r2, r3, r4);
+
+      const collect = () => {
+        const p = getPlan(id);
+        p.title = title.value.trim().slice(0, 36) || '便宜賣';
+        p.undercut = Math.max(0, Math.round(Number(under.value) || 0));
+        p.floorMul = Math.max(0, Math.round(Number(floor.value) || 0));
+        p.noneMul = Math.max(1, Math.round(Number(none.value) || 200));
+        p.auto = auto.checked; p.reprice = rep.checked; p.autoTown = tw.checked;
+        p.autoTown = tw.checked; p.refill = Math.max(0, Math.min(12, Math.round(Number(refill.value) || 0)));
+        p.townGap = Math.max(10, Math.min(1440, Math.round(Number(gapIn.value) || 30)));
+        for (const r of rows) {
+          const old = p.items[r.k] || {};
+          const price = Math.max(0, Math.round(Number(r.price.value) || 0));
+          p.items[r.k] = { on: r.cb.checked, lock: r.lock.checked, max: Math.max(0, Math.round(Number(r.qty.value) || 0)), price: price > 0 ? price : (old.price || 0) };
+        }
+        if (rows.some((r) => r.cb.checked && r.lock.checked && !(Number(r.price.value) >= 1))) log('有勾「🔒固定價」但沒填單價的商品，請填單價');
+        putPlan(id, p);
+        return p;
+      };
+      const run = async (fn) => {
+        if (busy) return;
+        busy = true;
+        for (const b of [bPrice, bOpen, bClose, bSave]) b.disabled = true;
+        try { await fn(); } catch (e) { log('沒有完成：' + e.message); } finally {
+          busy = false;
+          for (const b of [bPrice, bOpen, bClose, bSave]) b.disabled = false;
+        }
+      };
+      bSave.addEventListener('click', () => { collect(); log('設定已存（' + (auto.checked ? '自動上架：開' + (tw.checked ? `、會自動回城（至少隔 ${gapIn.value} 分鐘）` : '') + (Number(refill.value) > 0 ? `、空出 ${refill.value} 格補貨` : '') : '自動上架：關') + '）'); });
+      bPrice.addEventListener('click', () => run(async () => {
+        const p = collect();
+        const L2 = await fresh();
+        await autoPrice(id, L2 ? L2.snap : snap, p, log);
+        putPlan(id, p);
+        for (const r of rows) { const e = p.items[r.k]; if (e && e.on && e.price) r.price.value = e.price; }
+      }));
+      bOpen.addEventListener('click', () => run(async () => {
+        const p = collect();
+        fails = 0; failAt = 0;
+        const L2 = await fresh();
+        const cur = L2 ? L2.snap : snap;
+        // 1.4.2 不在城鎮時按「開攤」：直接回城開攤（停止掛機 → 蝴蝶翅膀 → 開攤 → 原本在掛機就回去掛機）
+        if (!inTown(cur) && !cur.vend && !blockReason(cur)) {
+          if (!wingUid(cur)) throw new Error(`要在城鎮開攤（目前在 ${mapName(cur.mapId)}），背包也沒有蝴蝶翅膀可以回城`);
+          await townAndOpen(id, p);
+          setTimeout(render, 1500);
+          return;
+        }
+        await openVend(id, cur, p, log);
+        setTimeout(render, 1500);
+      }));
+      bClose.addEventListener('click', () => run(async () => {
+        const L2 = await fresh();
+        if (!L2 || !L2.snap.vend) { log('目前沒有在擺攤'); return; }
+        if (getPlan(id).auto) log('提醒：自動上架是開的，人在城鎮時 60 秒內會再自動開攤（要停請取消勾選後按「只存設定」）');
+        await command(id, { type: 'vendClose' });
+        log('已收攤');
+        setTimeout(render, 1500);
+      }));
+      renderLog();
+    }
+    async function renderStatus() {
+      if (!panel || !status) return;
+      const L = await fresh();
+      if (!L) { status.textContent = '讀不到角色資料（請先進入遊戲）'; return; }
+      const s = L.snap, plan = getPlan(L.id);
+      const name = (s.character && s.character.name) || '';
+      const v = s.vend;
+      status.textContent = `${name}｜${mapName(s.mapId)}${inTown(s) ? '（城鎮）' : '（不在城鎮）'}｜` +
+        (v ? `擺攤中「${v.title}」：已賣 ${(v.soldQty || 0).toLocaleString()} 件、實收 ${(v.soldZeny || 0).toLocaleString()} Zeny（在 ${mapName(v.mapId)}）` : '沒有在擺攤') +
+        `｜自動上架：${plan.auto ? (fails >= 3 ? '暫停（連續失敗）' : plan.autoTown ? '開（會自動回城）' : '開（只在城鎮）') : '關'}`;
+    }
+    function renderLog() { if (logBox) logBox.textContent = logLines.join('\n') || '（紀錄）'; }
+    return { renderStatus, renderLog, render };
+  }
+
+  let started = false;
+  const ready = () => {
+    if (started) return;
+    if (!document.body) { setTimeout(ready, 100); return; }
+    started = true;
+    ui = buildUi();
+    setInterval(() => { tick().catch(() => null); }, T && T.tickMs ? T.tickMs : TICK_MS);
+    setTimeout(() => { tick().catch(() => null); }, 3000);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
+  if (T) T.api = { tick, getPlan, putPlan, priceFrom, buildOrder, keyOf, sellable, logLines };
+})();
+
+  }
+  function runCartAuto() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 手推車掛機
+// 原始 @namespace    pq-cart-auto
+// 原始 @version      1.0.5
+// 原始 @description  掛機中背包負重到設定值（預設 49%），把掛機設定「存倉」清單的道具放進手推車；手推車滿了自己扛；手推車滿、背包也到「回城」值（預設 85%）時，停止掛機 → 蝴蝶翅膀回儲存點 → 身上與手推車的存倉道具一次存倉 → 重新開始掛機。每個分頁管自己目前的角色，每隻角色各自開關（預設關閉）。只用遊戲自己的 API（同源、和遊戲手推車／倉庫畫面送的相同），不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-idle
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const PREF = 'pqcart-v1';            // { [角色id]: {enabled, putAt, limit, returnAt} }
+  const POS = 'pqcart-pos';
+  const TICK_MS = 20000, STEP_MS = 3000, STOP_WAIT = 120000, TOWN_WAIT = 40000, COOLDOWN = 600000, GAP_MS = 800;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ID = (v) => Number.isSafeInteger(v) && v > 0 && v < 1e12;
+
+  // ── 目前這個分頁的角色：遊戲自己的狀態（characterId），只讀 ──
+  const origFetch = window.fetch.bind(window);
+  let store = null, storeTried = 0;
+  async function findStore() {
+    if (store || Date.now() - storeTried < 5000) return store;
+    if (window.__PQCART_TEST__ && window.__PQCART_TEST__.store) { store = window.__PQCART_TEST__.store; return store; }
+    storeTried = Date.now();
+    for (const u of assetUrls()) {
+      let m;
+      try { m = await import(u); } catch (e) { continue; }
+      for (const v of Object.values(m)) {
+        if (!v || typeof v.getState !== 'function') continue;
+        let st = null;
+        try { st = v.getState(); } catch (e) { st = null; }
+        if (st && typeof st === 'object' && 'characterId' in st && 'snapshot' in st && 'commandRevision' in st) { store = v; return store; }
+      }
+    }
+    return null;
+  }
+  let charId = 0;
+  async function refreshChar() {
+    const st = await findStore();
+    const id = st ? Number(st.getState().characterId) : 0;
+    charId = ID(id) ? id : 0;
+    return charId;
+  }
+
+  const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (e) { return {}; } };
+  const savePrefs = (p) => { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch (e) { /* ignore */ } };
+  const clampSet = (s) => {
+    const n = (v, d, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(Number(v)) ? Math.round(Number(v)) : d));
+    const putAt = n(s && s.putAt, 49, 10, 89);
+    return { enabled: !!(s && s.enabled), putAt, limit: n(s && s.limit, 100, 10, 100), returnAt: n(s && s.returnAt, 85, putAt + 1, 90) };
+  };
+  const getSet = (id) => clampSet(loadPrefs()[id]);
+  const putSet = (id, s) => { const p = loadPrefs(); p[id] = clampSet(s); savePrefs(p); };
+
+  // ── 遊戲 API（同源；請求至少隔 0.8 秒） ──
+  let last = 0, level = null, pack = null;
+  function assetUrls() {
+    const set = new Set();
+    for (const e of performance.getEntriesByType('resource')) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(e.name)) set.add(e.name);
+    for (const s of document.scripts) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(s.src || '')) set.add(s.src);
+    return [...set];
+  }
+  async function configLevel() {
+    if (level) return level;
+    if (window.__PQCART_TEST__) { level = '11'; return level; }
+    for (const u of assetUrls()) {
+      const t = await (await origFetch(u, { credentials: 'same-origin' })).text();
+      const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+      if (!name) continue;
+      const v = new RegExp('\\[' + name[1].replace(/\$/g, '\\$') + '\\]:`(\\d{1,4})`').exec(t);
+      if (v) { level = v[1]; return level; }
+    }
+    throw new Error('讀不到遊戲的版本設定');
+  }
+  async function loadPack() {
+    if (pack) return pack;
+    const T = window.__PQCART_TEST__;   // 測試用（正式遊戲頁面沒有）
+    if (T && T.pack) { pack = T.pack; return pack; }
+    const url = assetUrls().find((u) => /\/assets\/pack-[\w-]+\.js$/.test(u));
+    if (!url) throw new Error('讀不到遊戲資料檔');
+    const mod = await import(url);
+    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.maps) && Array.isArray(v.items));
+    if (!p) throw new Error('遊戲資料檔格式不同');
+    const items = new Map(p.items.filter((x) => x && Number.isSafeInteger(x.id)).map((x) => [x.id, x]));
+    const town = new Set(p.maps.filter((x) => x && x.type === 'town').map((x) => x.id));
+    const names = new Map(p.maps.filter((x) => x && typeof x.id === 'string').map((x) => [x.id, x.name]));
+    pack = { items, town, names };
+    return pack;
+  }
+  async function gap() { for (;;) { const w = last + GAP_MS - Date.now(); if (w <= 0) { last = Date.now(); return; } await sleep(w); } }
+  async function req(method, path, body) {
+    const headers = method === 'POST' ? { 'content-type': 'application/json', 'x-ro-client': '1', 'x-ro-config-level': await configLevel() } : {};
+    for (let attempt = 0; ; attempt++) {
+      await gap();
+      const r = await origFetch(path, { method, credentials: 'same-origin', headers, body: body ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch (e) { throw new Error(`伺服器回應格式不正確（HTTP ${r.status}）`); }
+      if (r.ok) return j;
+      const code = (j.error && j.error.code) || 'HTTP_' + r.status;
+      if (attempt === 0 && (code === 'RATE_LIMITED' || code === 'SERVER_BUSY')) { await sleep(5000); continue; }
+      throw new Error((j.error && j.error.message) || `請求失敗（${code}）`);
+    }
+  }
+  async function snap(id) {
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    if (Number(g && g.characterId) !== id || !g.snapshot) throw new Error('讀不到角色資料');
+    return g;
+  }
+  async function command(id, cmd) {
+    const body = { commandId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(), command: cmd };
+    if (cmd.type === 'cartPutMany' || cmd.type === 'cartTake') body.expectedCommandRevision = (await snap(id)).commandRevision;   // 和遊戲手推車畫面一樣帶 guard
+    return req('POST', `/api/characters/${id}/commands`, body);
+  }
+
+  // ── 計算：存倉清單、身上可搬的、重量（用實際負重校正單位） ──
+  function ctxOf(s) {
+    const P = pack;
+    const cfg = s.config || {};
+    const as = cfg.autoStorage || {};
+    const list = new Set((Array.isArray(as.items) ? as.items : []).filter(ID));
+    const keep = as.keep && typeof as.keep === 'object' ? as.keep : {};
+    const inv = (Array.isArray(s.inventory) ? s.inventory : []).filter((x) => x && ID(x.uid) && ID(x.itemId));
+    const worn = new Set(Object.values(s.equipment || {}).filter(Number.isSafeInteger));
+    const raw = (iid) => { const d = P.items.get(iid); return d && Number.isFinite(Number(d.weight)) ? Number(d.weight) : 0; };
+    const est = inv.reduce((t, x) => t + raw(x.itemId) * (x.qty || 1), 0);
+    let f = 1;
+    if (est > 0 && s.weight > 0) { const r = s.weight / est; f = [0.1, 1, 10].reduce((b, v) => Math.abs(Math.log(r / v)) < Math.abs(Math.log(r / b)) ? v : b, 1); }
+    const wingIds = new Set([...P.items.values()].filter((d) => d.name === '蝴蝶翅膀').map((d) => d.id));
+    const wing = inv.find((x) => wingIds.has(x.itemId) && !x.locked && !worn.has(x.uid));
+    return { list, keep, inv, worn, unit: (iid) => raw(iid) * f, cart: s.cart || null, max: Number((s.derived || {}).weightMax) || 0, wingUid: wing ? wing.uid : 0 };
+  }
+  function movable(c) {
+    const by = new Map();
+    for (const x of c.inv) {
+      if (!c.list.has(x.itemId) || c.worn.has(x.uid) || x.locked || x.bound) continue;
+      if (!by.has(x.itemId)) by.set(x.itemId, []);
+      by.get(x.itemId).push(x);
+    }
+    const out = [];
+    for (const [iid, rows] of by) {
+      let left = rows.reduce((t, x) => t + (x.qty || 1), 0) - Math.max(0, Number(c.keep[iid]) || 0);
+      for (const x of rows) { if (left <= 0) break; const q = Math.min(left, x.qty || 1); out.push({ uid: x.uid, itemId: iid, qty: q, w: c.unit(iid) }); left -= q; }
+    }
+    return out;
+  }
+  function planOf(s, set) {
+    const c = ctxOf(s);
+    const cw = Number(c.cart.weight) || 0, cmax = Number(c.cart.maxWeight) || 0;
+    const citems = Array.isArray(c.cart.items) ? c.cart.items : [];
+    const limit = Math.floor(cmax * set.limit / 100);
+    let room = Math.max(0, limit - cw), slots = Math.max(0, (Number(c.cart.maxSlots) || 100) - citems.length);
+    const inCart = new Set(citems.map((x) => x.itemId));
+    const cand = movable(c).sort((a, b) => b.qty * b.w - a.qty * a.w);
+    const minW = cand.length ? Math.min(...cand.map((x) => x.w > 0 ? x.w : Infinity)) : Infinity;
+    const plan = [];
+    if ((s.weightPercent || 0) >= set.putAt) {
+      for (const x of cand) {
+        if (plan.length >= 100) break;
+        const d = pack.items.get(x.itemId);
+        const stack = !(d && d.category === 'equipment');
+        const needSlot = !(stack && inCart.has(x.itemId));
+        if (needSlot && slots <= 0) continue;
+        const q = x.w > 0 ? Math.min(x.qty, Math.floor(room / x.w)) : x.qty;
+        if (q <= 0) continue;
+        plan.push({ uid: x.uid, qty: q });
+        room -= q * x.w;
+        if (needSlot) { slots--; if (stack) inCart.add(x.itemId); }
+      }
+    }
+    const listInCart = citems.filter((x) => c.list.has(x.itemId) && !x.locked).reduce((t, x) => t + (x.qty || 1), 0);
+    return { c, plan, cw, limit, full: cw >= limit * 0.95 || slots <= 0 || (cand.length > 0 && room < minW), listInCart, bodyMovable: cand.reduce((t, x) => t + x.qty, 0) };
+  }
+
+  // ── 流程 ──
+  let busy = false, lastUnload = {};
+  async function tick(manual) {
+    if (busy) return;
+    const id = await refreshChar();
+    if (!ID(id)) { if (manual) log('還沒讀到這個分頁的角色（進入角色後再試）'); return; }
+    const set = getSet(id);
+    if (!manual && !set.enabled) return;
+    busy = true; paint();
+    try {
+      await loadPack();
+      let g = await snap(id), s = g.snapshot;
+      if (!s.cart) return say(manual, '這隻角色沒有手推車（要先向卡普拉租用）');
+      if (s.vend) return say(manual, '擺攤中，不動手推車');
+      const act = s.activity || 'stopped';
+      if (act === 'stopped' || act === 'dead') return say(manual, act === 'dead' ? '角色死亡中，不動' : '沒有在掛機，不動');
+      let p = planOf(s, set);
+      if (!p.c.list.size) return say(manual, '掛機設定「存倉」清單是空的，沒有要搬的道具');
+      if (p.plan.length) {
+        let items = p.plan, ok = false;
+        try { await command(id, { type: 'cartPutMany', items }); ok = true; } catch (e) {
+          if (items.length > 1) { items = items.slice(0, Math.ceil(items.length / 2)); try { await command(id, { type: 'cartPutMany', items }); ok = true; } catch (e2) { log('放進手推車失敗：' + e2.message); } }
+          else log('放進手推車失敗：' + e.message);
+        }
+        if (ok) log(`🛒 背包到 ${set.putAt}%：${items.reduce((t, x) => t + x.qty, 0)} 個存倉道具放進手推車`);
+        g = await snap(id); s = g.snapshot; p = planOf(s, Object.assign({}, set, { putAt: 101 }));
+      }
+      const wp = s.weightPercent || 0;
+      const status = `背包 ${wp}%，手推車 ${p.cw.toLocaleString()}/${p.limit.toLocaleString()}`;
+      if (!p.full || wp < set.returnAt) return say(manual, status + (p.full ? `；手推車滿了，背包到 ${set.returnAt}% 才回城` : ''));
+      if (p.listInCart + p.bodyMovable === 0) return say(manual, status + '；沒有存倉清單的道具，不回城');
+      if (lastUnload[id] && Date.now() - lastUnload[id] < COOLDOWN) return say(manual, status + '；剛回城整理過，10 分鐘內不再自動回城');
+      lastUnload[id] = Date.now();
+      log(await unload(id));
+    } catch (e) {
+      log('錯誤：' + (e && e.message ? e.message : e));
+    } finally { busy = false; paint(); }
+  }
+  function say(manual, text) { if (manual) log(text); }
+
+  async function unload(id) {
+    await loadPack();
+    let s = (await snap(id)).snapshot;
+    if (!s.cart) return '這隻角色沒有手推車';
+    let inTown = pack.town.has(s.mapId);
+    const c = ctxOf(s);
+    if (!inTown && !c.wingUid) return '背包沒有蝴蝶翅膀，沒辦法回城整理（請在掛機補給加蝴蝶翅膀）';
+    const wasRunning = !['stopped', 'dead'].includes(s.activity || 'stopped');
+    const resume = async (msg) => {
+      if (!wasRunning) return msg;
+      try { await command(id, { type: 'start' }); return msg + '；已重新開始掛機'; } catch (e) { return msg + '；重新開始掛機失敗：' + e.message; }
+    };
+    if (wasRunning) {
+      log('🛒 手推車和背包都滿了：停止掛機，準備用蝴蝶翅膀回城存倉');
+      await command(id, { type: 'stop' });
+      let stopped = false;
+      for (let w = 0; w < STOP_WAIT; w += STEP_MS) { await sleep(STEP_MS); s = (await snap(id)).snapshot; if ((s.activity || 'stopped') === 'stopped') { stopped = true; break; } }
+      if (!stopped) return '等不到掛機停下（可能在交戰中），這次先不回城';
+    }
+    if (!inTown) {
+      try { await command(id, { type: 'useItem', uid: c.wingUid }); } catch (e) { return resume('使用蝴蝶翅膀失敗：' + e.message); }
+      for (let w = 0; w < TOWN_WAIT && !inTown; w += STEP_MS) { await sleep(STEP_MS); s = (await snap(id)).snapshot; inTown = pack.town.has(s.mapId); }
+      if (!inTown) return resume('用了蝴蝶翅膀，但等不到回到城鎮');
+      await sleep(STEP_MS);   // 1.0.1：剛到城鎮先等一下（回城動作完成才能存倉）
+    }
+    let stored = 0, taken = 0, left = 0, err = '';
+    try {
+      // 1.0.1 修正殘留：一次失敗（剛回城、資料還沒更新）等一下再試，連續 3 次才放棄
+      for (let round = 0, fails = 0; round < 40; round++) {
+        let r;
+        try { r = await unloadStep(id); } catch (e) { err = e.message; if (++fails >= 3) break; await sleep(STEP_MS); continue; }
+        fails = 0; err = '';
+        stored += r.stored; taken += r.taken; left = r.left;
+        if (r.left === 0) break;
+        if (!r.taken) { err = '背包負重放不下手推車的東西，沒辦法再取出'; break; }
+      }
+    } catch (e) { err = e.message; }
+    return resume(`回城存倉 ${stored} 個（其中從手推車取出 ${taken} 個）` + (left ? `，手推車還剩 ${left} 個` : '，手推車的存倉道具已清空') + (err ? '；' + err : ''));
+  }
+  // 一輪：身上清單道具存倉 → 手推車取出負重放得下的清單道具 → 存倉
+  async function unloadStep(id) {
+    let s = (await snap(id)).snapshot, c = ctxOf(s);
+    let stored = 0, taken = 0;
+    // 1.0.1：指令送出後角色資料不一定馬上更新；等到資料真的變了才做下一步（之前用到舊資料，手推車會留下一部分）
+    const cartQty = () => (c.cart.items || []).filter((y) => y && c.list.has(y.itemId) && !y.locked).reduce((t, y) => t + (y.qty || 1), 0);
+    const bodyQty = () => movable(c).reduce((t, x) => t + x.qty, 0);
+    const settle = async (done) => {
+      for (let i = 0; i < 8; i++) { await sleep(i ? 1000 : 600); s = (await snap(id)).snapshot; c = ctxOf(s); if (done()) return true; }
+      return false;
+    };
+    const deposit = async () => {
+      const items = movable(c).slice(0, 100).map((x) => ({ uid: x.uid, qty: x.qty }));
+      if (!items.length) return;
+      const before = bodyQty();
+      await command(id, { type: 'storageDeposit', items });
+      stored += items.reduce((t, x) => t + x.qty, 0);
+      if (!await settle(() => bodyQty() < before)) throw new Error('存倉後角色資料沒有更新，先停在這裡');
+    };
+    await deposit();
+    let room = Math.max(0, Math.floor(c.max * 0.98) - (Number(s.weight) || 0)), n = 0;
+    const cartBefore = cartQty();
+    for (const x of (c.cart.items || []).filter((y) => y && ID(y.uid) && c.list.has(y.itemId) && !y.locked)) {
+      if (n >= 12) break;
+      const w = c.unit(x.itemId);
+      const q = w > 0 ? Math.min(x.qty || 1, Math.floor(room / w)) : (x.qty || 1);
+      if (q <= 0) continue;
+      await command(id, { type: 'cartTake', uid: x.uid, qty: q });
+      taken += q; room -= q * w; n++;
+    }
+    if (taken) {
+      if (!await settle(() => cartQty() <= cartBefore - taken)) throw new Error('從手推車取出後角色資料沒有更新，先停在這裡');
+      await deposit();
+    }
+    const left = cartQty();
+    return { stored, taken, left };
+  }
+
+  // ── 畫面：小按鈕＋設定面板 ──
+  const logs = [];
+  let btn = null, panel = null, logBox = null;
+  function log(text) {
+    const line = new Date().toTimeString().slice(0, 8) + ' ' + text;
+    logs.push(line); if (logs.length > 80) logs.shift();
+    if (logBox) { logBox.textContent = logs.slice().reverse().join('\n'); }
+  }
+  function paint() {
+    if (!btn) return;
+    const on = ID(charId) && getSet(charId).enabled;
+    // 1.0.3 按鈕和「MVP 時刻表」一樣大：圖示＋文字（綠色＝開啟中）
+    btn.textContent = '';
+    btn.append(el('span', 'font-size:22px;line-height:1;pointer-events:none', '🛒'), el('span', 'pointer-events:none', busy ? '整理中' : on ? '手推車' : '手推車'));
+    btn.style.background = on ? 'rgba(47,125,50,.95)' : 'rgba(30,41,59,.95)';
+    btn.title = on ? '手推車掛機：開啟中（點一下設定）' : '手推車掛機：關閉（點一下設定）';
+  }
+  function el(tag, css, text) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+  function numRow(label, after, value, lo, hi, onChange) {
+    const row = el('label', 'display:flex;align-items:center;gap:6px;margin:4px 0');
+    const inp = el('input', 'width:56px;padding:2px 4px;border:1px solid #888;border-radius:4px;background:#fff;color:#111');
+    inp.type = 'number'; inp.min = lo; inp.max = hi; inp.value = value;
+    inp.addEventListener('change', () => onChange(Number(inp.value)));
+    row.append(el('span', '', label), inp, el('span', 'opacity:.85', after));
+    return row;
+  }
+  async function openPanel() {
+    if (panel) { panel.remove(); panel = null; logBox = null; return; }
+    const id = await refreshChar();
+    panel = el('div', 'position:fixed;z-index:2147483600;left:60px;bottom:60px;width:360px;max-height:80vh;overflow:auto;padding:10px 12px;border:1px solid #556;border-radius:8px;background:#1f2533;color:#e5e7eb;font:13px/1.5 "Microsoft JhengHei",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)');
+    const head = el('div', 'font-weight:bold;font-size:14px;margin-bottom:4px;cursor:move;user-select:none;touch-action:none', '🛒 手推車掛機' + (ID(id) ? `（角色 #${id}）` : ''));
+    head.title = '按住這裡可以拖曳視窗';
+    panel.append(head);
+    // 1.0.4 拖曳標題列移動面板，記住位置（跑到畫面外會拉回來）
+    const PPOS = 'pqcart-panel-pos';
+    const putAt = (l, t) => {
+      l = Math.min(Math.max(0, window.innerWidth - 120), Math.max(0, l)); t = Math.min(Math.max(0, window.innerHeight - 40), Math.max(0, t));
+      panel.style.left = l + 'px'; panel.style.top = t + 'px'; panel.style.bottom = 'auto';
+    };
+    try { const pp = JSON.parse(localStorage.getItem(PPOS) || 'null'); if (pp && Number.isFinite(pp.l) && Number.isFinite(pp.t)) putAt(pp.l, pp.t); } catch (e) { /* ignore */ }
+    let pd = null;
+    head.addEventListener('pointerdown', (e) => {
+      const r = panel.getBoundingClientRect();
+      pd = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+      head.setPointerCapture && head.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    head.addEventListener('pointermove', (e) => { if (pd && panel) putAt(pd.l + e.clientX - pd.x, pd.t + e.clientY - pd.y); });
+    const endDrag = () => {
+      if (!pd || !panel) { pd = null; return; }
+      pd = null;
+      try { localStorage.setItem(PPOS, JSON.stringify({ l: parseFloat(panel.style.left) || 0, t: parseFloat(panel.style.top) || 0 })); } catch (e) { /* ignore */ }
+    };
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    if (!ID(id)) { panel.append(el('div', '', '還沒讀到這個分頁的角色：進入角色後再打開。')); }
+    else {
+      const s = getSet(id);
+      const save = (k, v) => { const cur = getSet(id); cur[k] = v; putSet(id, cur); paint(); };
+      const en = el('label', 'display:flex;align-items:center;gap:6px;margin:6px 0;font-weight:bold');
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.enabled; cb.addEventListener('change', () => save('enabled', cb.checked));
+      en.append(cb, el('span', '', '開啟（這隻角色，每 20 秒檢查一次）'));
+      panel.append(en,
+        numRow('背包負重到', '% 放進手推車（建議 49）', s.putAt, 10, 89, (v) => save('putAt', v)),
+        numRow('手推車放到上限的', '%（100＝放滿）', s.limit, 10, 100, (v) => save('limit', v)),
+        numRow('手推車滿後背包到', '% 回城存倉', s.returnAt, 11, 90, (v) => save('returnAt', v)));
+      const row = el('div', 'display:flex;gap:6px;margin:8px 0');
+      const b1 = el('button', 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer', '立即檢查一次');
+      const b2 = el('button', 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer', '立即回城整理');
+      const b3 = el('button', 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer;margin-left:auto', '關閉');
+      b1.addEventListener('click', () => tick(true));
+      b2.addEventListener('click', async () => { if (busy) return; busy = true; paint(); try { log(await unload(id)); } catch (e) { log('錯誤：' + e.message); } finally { busy = false; paint(); } });
+      b3.addEventListener('click', openPanel);
+      row.append(b1, b2, b3);
+      panel.append(row);
+      panel.append(el('div', 'font-size:11px;opacity:.8', '搬的是掛機設定「存倉」清單的道具（扣掉身上保留；穿著、上鎖、綁定的不動），手推車裡清單以外的東西（擺攤商品）不碰。需要：已租手推車、儲存點有卡普拉、背包帶蝴蝶翅膀；「回城」要比遊戲「回城存倉負重門檻」低。'));
+    }
+    logBox = el('pre', 'margin:8px 0 0;padding:6px;max-height:180px;overflow:auto;background:#141925;border-radius:4px;white-space:pre-wrap;font:12px/1.4 monospace');
+    logBox.textContent = logs.slice().reverse().join('\n') || '（還沒有紀錄）';
+    panel.append(logBox);
+    document.body.append(panel);
+  }
+  // 1.0.2：記住的位置跑到畫面外（例如之前視窗比較大）時拉回畫面裡，不然按鈕會「不見」
+  function clampBtn() {
+    if (!btn) return;
+    const x = parseFloat(btn.style.left) || 0, y = parseFloat(btn.style.top) || 0;
+    const nx = Math.min(Math.max(0, window.innerWidth - 60), Math.max(0, x)), ny = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, y));
+    if (nx !== x || ny !== y) { btn.style.left = nx + 'px'; btn.style.top = ny + 'px'; }
+  }
+  window.addEventListener('resize', () => clampBtn());
+  function mountButton() {
+    if (btn || !document.body) return;
+    btn = el('button', 'position:fixed;z-index:2147483599;width:58px;height:64px;padding:4px 2px;border-radius:12px;border:1px solid #8ea3bd;color:#fff;cursor:grab;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:bold 13px/1.15 "Microsoft JhengHei",sans-serif');
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(POS) || 'null'); } catch (e) { pos = null; }
+    btn.style.left = (pos && pos.x >= 0 ? pos.x : 8) + 'px';
+    btn.style.top = (pos && pos.y >= 0 ? pos.y : Math.max(8, window.innerHeight - 160)) + 'px';
+    clampBtn();
+    let drag = null, moved = false;
+    btn.addEventListener('pointerdown', (e) => { drag = { dx: e.clientX - btn.offsetLeft, dy: e.clientY - btn.offsetTop }; moved = false; btn.setPointerCapture(e.pointerId); });
+    btn.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const x = Math.min(window.innerWidth - 60, Math.max(0, e.clientX - drag.dx)), y = Math.min(window.innerHeight - 66, Math.max(0, e.clientY - drag.dy));
+      if (Math.abs(x - btn.offsetLeft) + Math.abs(y - btn.offsetTop) > 2) moved = true;
+      btn.style.left = x + 'px'; btn.style.top = y + 'px';
+    });
+    btn.addEventListener('pointerup', () => {
+      if (!drag) return;
+      drag = null;
+      if (moved) { try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop })); } catch (e) { /* ignore */ } }
+      else openPanel();
+    });
+    document.body.append(btn);
+    paint();
+  }
+  const ready = () => { mountButton(); setInterval(() => { mountButton(); tick(false); }, TICK_MS); setInterval(() => { refreshChar().then(paint, paint); }, 3000); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
+})();
+
+  }
+  function runStorageGroup() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 倉庫同種合併取出
+// 原始 @namespace    pq-storage-group
+// 原始 @version      1.0.1
+// 原始 @description  倉庫裡一模一樣的東西（例如很多把「白金半月劍 [1]」，每把各佔一格）合成一列顯示數量，輸入要拿幾個就一次取出；可以選擇取出後直接放進手推車（擺攤用）。用遊戲自己的倉庫取出、手推車放入指令（和遊戲倉庫畫面送的相同），不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-idle
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const GAP_MS = 800;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ID = (v) => Number.isSafeInteger(v) && v > 0 && v < 1e12;
+  const T = window.__PQSG_TEST__;   // 測試用（正式遊戲頁面沒有）
+  const origFetch = window.fetch.bind(window);
+
+  // ── 遊戲資料 ──
+  function assetUrls() {
+    const set = new Set();
+    for (const e of performance.getEntriesByType('resource')) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(e.name)) set.add(e.name);
+    for (const s of document.scripts) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(s.src || '')) set.add(s.src);
+    return [...set];
+  }
+  let store = null, storeTried = 0;
+  async function findStore() {
+    if (store) return store;
+    if (T && T.store) { store = T.store; return store; }
+    if (Date.now() - storeTried < 5000) return null;
+    storeTried = Date.now();
+    for (const u of assetUrls()) {
+      let m;
+      try { m = await import(u); } catch (e) { continue; }
+      for (const v of Object.values(m)) {
+        if (!v || typeof v.getState !== 'function') continue;
+        let st = null;
+        try { st = v.getState(); } catch (e) { st = null; }
+        if (st && typeof st === 'object' && 'characterId' in st && 'snapshot' in st && 'commandRevision' in st) { store = v; return store; }
+      }
+    }
+    return null;
+  }
+  async function charId() {
+    const st = await findStore();
+    const id = st ? Number(st.getState().characterId) : NaN;
+    return ID(id) ? id : null;
+  }
+  let pack = null;
+  async function loadPack() {
+    if (pack) return pack;
+    if (T && T.pack) { pack = T.pack; return pack; }
+    const url = assetUrls().find((u) => /\/assets\/pack-[\w-]+\.js$/.test(u));
+    if (!url) throw new Error('讀不到遊戲資料檔');
+    const mod = await import(url);
+    const p = Object.values(mod || {}).find((v) => v && typeof v === 'object' && Array.isArray(v.maps) && Array.isArray(v.items));
+    if (!p) throw new Error('遊戲資料檔格式不同');
+    pack = new Map(p.items.filter((x) => x && Number.isSafeInteger(x.id)).map((x) => [x.id, x]));
+    return pack;
+  }
+  const def = (iid) => (pack && pack.get(iid)) || {};
+
+  // ── 遊戲 API（同源；請求至少隔 0.8 秒） ──
+  let last = 0, level = null;
+  async function configLevel() {
+    if (level) return level;
+    if (T) { level = '11'; return level; }
+    for (const u of assetUrls()) {
+      const t = await (await origFetch(u, { credentials: 'same-origin' })).text();
+      const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+      if (!name) continue;
+      const v = new RegExp('\\[' + name[1].replace(/\$/g, '\\$') + '\\]:`(\\d{1,4})`').exec(t);
+      if (v) { level = v[1]; return level; }
+    }
+    throw new Error('讀不到遊戲的版本設定');
+  }
+  async function gap() { for (;;) { const w = last + GAP_MS - Date.now(); if (w <= 0) { last = Date.now(); return; } await sleep(w); } }
+  async function req(method, path, body) {
+    const headers = method === 'POST' ? { 'content-type': 'application/json', 'x-ro-client': '1', 'x-ro-config-level': await configLevel() } : {};
+    for (let attempt = 0; ; attempt++) {
+      await gap();
+      const r = await origFetch(path, { method, credentials: 'same-origin', headers, body: body ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch (e) { throw new Error(`伺服器回應格式不正確（HTTP ${r.status}）`); }
+      if (r.ok) return j;
+      const code = (j.error && j.error.code) || 'HTTP_' + r.status;
+      if (attempt === 0 && (code === 'RATE_LIMITED' || code === 'SERVER_BUSY')) { await sleep(5000); continue; }
+      throw new Error((j.error && j.error.message) || `請求失敗（${code}）`);
+    }
+  }
+  const command = (id, cmd) => req('POST', `/api/characters/${id}/commands`, {
+    commandId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(), command: cmd,
+  });
+  const snapOf = async (id) => {
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    if (Number(g && g.characterId) !== id || !g.snapshot) throw new Error('讀不到角色資料');
+    return g.snapshot;
+  };
+  const storageOf = async () => {
+    const g = await req('GET', '/api/storage');   // 和遊戲倉庫畫面讀的相同
+    const st = g && g.storage;
+    if (!st || !Array.isArray(st.items)) throw new Error('讀不到倉庫（要在有卡普拉的城鎮）');
+    return st;
+  };
+
+  // ── 一模一樣＝同道具、同精煉、同卡片、同鑑定狀態、沒壞 ──
+  const cards = (x) => (Array.isArray(x.cards) ? x.cards.filter((c) => ID(Number(c))).map(Number) : []);
+  const keyOf = (x) => `${x.itemId}:${x.refine || 0}:${cards(x).join(',')}:${x.unidentified ? 1 : 0}:${x.broken ? 1 : 0}`;
+  const nameOf = (x) => `${x.refine ? `+${x.refine} ` : ''}${x.unidentified ? (def(x.itemId).unidentifiedName || '未鑑定') : (def(x.itemId).name || `道具 ${x.itemId}`)}` +
+    `${cards(x).length ? `（鑲 ${cards(x).map((c) => def(c).name || c).join('、')}）` : ''}${x.broken ? '（損壞）' : ''}`;
+  function groups(items) {
+    const m = new Map();
+    for (const x of items) {
+      if (!x || !ID(x.sid) || !ID(x.itemId)) continue;
+      const k = keyOf(x);
+      if (!m.has(k)) m.set(k, { k, x, total: 0, stacks: [] });
+      const g = m.get(k); g.total += x.qty || 1; g.stacks.push(x);
+    }
+    return [...m.values()].sort((a, b) => b.stacks.length - a.stacks.length || nameOf(a.x).localeCompare(nameOf(b.x)));
+  }
+  // 要拿 n 個：從小堆開始拿（一把一格的裝備就是一格一個），一次最多 100 格
+  function plan(g, n) {
+    const out = [];
+    let left = n;
+    for (const s of [...g.stacks].sort((a, b) => (a.qty || 1) - (b.qty || 1))) {
+      if (left <= 0 || out.length >= 100) break;
+      const q = Math.min(left, s.qty || 1);
+      out.push({ sid: s.sid, qty: q }); left -= q;
+    }
+    return out;
+  }
+
+  // ── 畫面 ──
+  function el(tag, css, text) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+  const BTN = 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer;font:inherit';
+  let panel = null, busy = false;
+
+  async function openPanel() {
+    if (panel) { panel.remove(); panel = null; return; }
+    panel = el('div', 'position:fixed;z-index:2147483001;left:50%;top:70px;transform:translateX(-50%);width:560px;max-width:95vw;max-height:84vh;overflow:auto;padding:10px 12px;border:1px solid #556;border-radius:8px;background:#1f2533;color:#e5e7eb;font:13px/1.5 "Microsoft JhengHei",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)');
+    panel.setAttribute('data-pq-sg', 'panel');
+    const head = el('div', 'display:flex;align-items:center;gap:6px;margin-bottom:6px;cursor:move;user-select:none;touch-action:none');
+    const close = el('button', BTN + ';margin-left:auto', '關閉'); close.addEventListener('click', openPanel);
+    const reload = el('button', BTN, '重新讀取');
+    head.append(el('b', 'font-size:14px', '📦 倉庫同種合併取出'), reload, close);
+    // 拖曳標題列
+    let pd = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.target instanceof Element && e.target.closest('button')) return;
+      const r = panel.getBoundingClientRect(); pd = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+      panel.style.transform = 'none'; panel.style.left = r.left + 'px'; panel.style.top = r.top + 'px';
+      head.setPointerCapture && head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener('pointermove', (e) => { if (!pd || !panel) return; panel.style.left = Math.max(0, pd.l + e.clientX - pd.x) + 'px'; panel.style.top = Math.max(0, pd.t + e.clientY - pd.y) + 'px'; });
+    head.addEventListener('pointerup', () => { pd = null; });
+    const opts = el('div', 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px;margin:4px 0');
+    const search = el('input', 'flex:1;min-width:140px;padding:2px 6px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit');
+    search.placeholder = '搜尋名稱';
+    const onlyMulti = el('input'); onlyMulti.type = 'checkbox'; onlyMulti.checked = true;
+    const toCart = el('input'); toCart.type = 'checkbox';
+    const l1 = el('label', 'display:flex;gap:4px;align-items:center;cursor:pointer'); l1.append(onlyMulti, '只顯示分成多格的');
+    const l2 = el('label', 'display:flex;gap:4px;align-items:center;cursor:pointer'); l2.append(toCart, '取出後直接放進手推車（擺攤用）');
+    opts.append(search, l1, l2);
+    const info = el('div', 'font-size:12px;opacity:.8;margin:2px 0', '讀取中…');
+    const listBox = el('div', 'max-height:52vh;overflow:auto;border:1px solid #3a4256;border-radius:4px');
+    const logBox = el('pre', 'margin:6px 0 0;padding:6px;max-height:120px;overflow:auto;background:#141925;border-radius:4px;white-space:pre-wrap;font:12px/1.4 monospace;display:none');
+    panel.append(head, opts, info, listBox, logBox, el('div', 'font-size:11px;opacity:.65;margin-top:6px', '取出要在有卡普拉的城鎮（收倉庫費，一次取出算一次）；背包要拿得動。一次最多取出 100 格。'));
+    document.body.append(panel);
+    const log = (t) => { logBox.style.display = ''; logBox.textContent = `${new Date().toTimeString().slice(0, 8)} ${t}\n` + logBox.textContent; };
+
+    let gs = [], weightLeft = null;
+    const draw = () => {
+      listBox.textContent = '';
+      const q = search.value.trim();
+      const shown = gs.filter((g) => (!onlyMulti.checked || g.stacks.length > 1) && (!q || nameOf(g.x).includes(q)));
+      if (!shown.length) { listBox.append(el('div', 'padding:10px;opacity:.7', '沒有符合的物品')); return; }
+      const t = el('table', 'width:100%;border-collapse:collapse;font-size:12px');
+      for (const g of shown) {
+        const tr = el('tr', 'border-top:1px solid #2f3647');
+        const w = Number(def(g.x.itemId).weight) || 0;
+        const name = el('td', 'padding:4px', `${nameOf(g.x)} ×${g.total.toLocaleString()}`);
+        name.append(el('div', 'font-size:10px;opacity:.6', `${g.stacks.length > 1 ? `分成 ${g.stacks.length} 格・` : ''}重量 ${w}／個`));
+        const n = el('input', 'width:70px;padding:1px 4px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit');
+        n.type = 'number'; n.min = 1; n.max = g.total;
+        const canW = weightLeft !== null && w > 0 ? Math.floor(weightLeft / w) : g.total;
+        n.value = Math.max(1, Math.min(g.total, canW, 10));
+        const b = el('button', BTN, '取出');
+        const tdn = el('td', 'padding:4px;white-space:nowrap'); tdn.append('拿 ', n, ' 個 ', b);
+        tr.append(name, tdn);
+        t.append(tr);
+        b.addEventListener('click', () => take(g, n));
+      }
+      listBox.append(t);
+    };
+    const load = async () => {
+      info.textContent = '讀取中…'; listBox.textContent = '';
+      try {
+        await loadPack();
+        const id = await charId();
+        if (!id) throw new Error('讀不到角色（請先進入遊戲）');
+        const st = await storageOf();
+        gs = groups(st.items);
+        try {
+          const s = await snapOf(id);
+          const max = Number(s.derived && s.derived.weightMax) || 0;
+          weightLeft = max ? Math.max(0, max - (Number(s.weight) || 0)) : null;
+        } catch (e) { weightLeft = null; }
+        info.textContent = `倉庫 ${st.items.length} 格；可以合併的 ${gs.filter((g) => g.stacks.length > 1).length} 種` + (weightLeft !== null ? `；背包還能拿重量 ${weightLeft.toLocaleString()}` : '');
+        draw();
+      } catch (e) { info.textContent = '讀不到：' + e.message; }
+    };
+    async function take(g, input) {
+      if (busy) return;
+      const want = Math.max(1, Math.min(g.total, Math.round(Number(input.value) || 0)));
+      const items = plan(g, want);
+      const got = items.reduce((t, x) => t + x.qty, 0);
+      busy = true;
+      try {
+        const id = await charId();
+        if (!id) throw new Error('讀不到角色');
+        const before = toCart.checked ? await snapOf(id) : null;
+        await command(id, { type: 'storageWithdraw', items });
+        log(`${nameOf(g.x)}：取出 ${got} 個（${items.length} 格）` + (got < want ? `（一次最多 100 格，只拿了 ${got} 個）` : ''));
+        if (toCart.checked) {
+          // 找背包裡新出現的那幾件（同種、取出前沒有的 uid；可疊的看數量差）
+          const old = new Map((before.inventory || []).map((x) => [x.uid, x.qty || 1]));
+          let after = null, put = [];
+          for (let i = 0; i < 6; i++) {
+            await sleep(i ? 1000 : 500);
+            after = await snapOf(id);
+            put = (after.inventory || []).filter((x) => x && ID(x.uid) && keyOf({ ...x, sid: 1 }) === g.k)
+              .map((x) => ({ uid: x.uid, qty: (x.qty || 1) - (old.get(x.uid) || 0) })).filter((x) => x.qty > 0);
+            if (put.reduce((t, x) => t + x.qty, 0) >= got) break;
+          }
+          if (!put.length) throw new Error('取出了，但背包裡找不到剛拿出來的東西，沒有放進手推車');
+          await command(id, { type: 'cartPutMany', items: put.slice(0, 100) });
+          log(`${nameOf(g.x)}：放進手推車 ${put.reduce((t, x) => t + x.qty, 0)} 個`);
+        }
+      } catch (e) { log('沒有完成：' + e.message); } finally { busy = false; }
+      await load();
+    }
+    search.addEventListener('input', draw);
+    onlyMulti.addEventListener('change', draw);
+    reload.addEventListener('click', load);
+    load();
+  }
+
+  // 放在遊戲「倉庫」視窗的標題列；畫面重畫時自動補回
+  function mount() {
+    for (const cap of document.querySelectorAll('.xp-title .caption')) {
+      if (!(cap.textContent || '').trim().startsWith('倉庫')) continue;
+      const bar = cap.closest('.xp-title');
+      if (!bar || bar.querySelector('[data-pq-sg="btn"]')) continue;
+      const b = el('button', 'margin-left:8px;padding:0 6px;height:18px;line-height:16px;font-size:11px;border-radius:3px;border:1px solid #8ea3bd;background:#fff;color:#1f2a44;cursor:pointer;vertical-align:middle', '📦 同種合併取出');
+      b.type = 'button';
+      b.setAttribute('data-pq-sg', 'btn');
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPanel(); });
+      cap.after(b);
+    }
+  }
+  let pending = false, started = false;
+  const later = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; mount(); }, 300); };
+  const ready = () => {
+    if (started) return;
+    if (!document.body) { setTimeout(ready, 100); return; }
+    started = true;
+    mount();
+    new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
+  if (T) T.api = { groups, plan, keyOf, openPanel };
+})();
+
+  }
+  function runEffRecAll() {
+// [原始腳本標頭]
+// 原始 @name         P文字冒險Q 全部角色重新量測
+// 原始 @namespace    pq-effrec-reset-all
+// 原始 @version      1.0.0
+// 原始 @description  掛機設定「離線模擬用的紀錄」旁多一顆「🔄 全部角色重新量測」：列出這個帳號的每隻角色的紀錄狀態（幾格、多久後可以再量），勾選後一次送出「重新量測」。用遊戲自己的 API（GET offline-record、指令 effRecReset，和遊戲的「重新量測」按鈕送的相同），不切分頁、不點畫面、不讀 cookie。
+// 原始 @author       墨嶽
+// 原始 @match        https://playpq.com/*
+// 原始 @run-at       document-idle
+// 原始 @grant        none
+// 原始 @noframes
+// [原始腳本標頭結束]
+
+(() => {
+  'use strict';
+  const SITE = 'playpq.com';
+  if (location.hostname !== SITE) return;
+
+  const GAP_MS = 800;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ID = (v) => Number.isSafeInteger(v) && v > 0 && v < 1e12;
+  const origFetch = window.fetch.bind(window);
+  const T = window.__PQEFF_TEST__;   // 測試用（正式遊戲頁面沒有）
+
+  // ── 遊戲 API（同源；請求至少隔 0.8 秒） ──
+  let last = 0, level = null;
+  function assetUrls() {
+    const set = new Set();
+    for (const e of performance.getEntriesByType('resource')) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(e.name)) set.add(e.name);
+    for (const s of document.scripts) if (/^https:\/\/playpq\.com\/assets\/[\w.-]+\.js$/.test(s.src || '')) set.add(s.src);
+    return [...set];
+  }
+  async function configLevel() {
+    if (level) return level;
+    if (T) { level = '11'; return level; }
+    for (const u of assetUrls()) {
+      const t = await (await origFetch(u, { credentials: 'same-origin' })).text();
+      const name = /([\w$]+)=`x-ro-config-level`/.exec(t);
+      if (!name) continue;
+      const v = new RegExp('\\[' + name[1].replace(/\$/g, '\\$') + '\\]:`(\\d{1,4})`').exec(t);
+      if (v) { level = v[1]; return level; }
+    }
+    throw new Error('讀不到遊戲的版本設定');
+  }
+  async function gap() { for (;;) { const w = last + GAP_MS - Date.now(); if (w <= 0) { last = Date.now(); return; } await sleep(w); } }
+  async function req(method, path, body) {
+    const headers = method === 'POST' ? { 'content-type': 'application/json', 'x-ro-client': '1', 'x-ro-config-level': await configLevel() } : {};
+    for (let attempt = 0; ; attempt++) {
+      await gap();
+      const r = await origFetch(path, { method, credentials: 'same-origin', headers, body: body ? JSON.stringify(body) : undefined });
+      const text = await r.text();
+      let j = {};
+      try { j = text ? JSON.parse(text) : {}; } catch (e) { throw new Error(`伺服器回應格式不正確（HTTP ${r.status}）`); }
+      if (r.ok) return j;
+      const code = (j.error && j.error.code) || 'HTTP_' + r.status;
+      if (attempt === 0 && (code === 'RATE_LIMITED' || code === 'SERVER_BUSY')) { await sleep(5000); continue; }
+      throw new Error((j.error && j.error.message) || `請求失敗（${code}）`);
+    }
+  }
+  async function characters() {
+    const j = await req('GET', '/api/account/characters-overview');
+    const list = Array.isArray(j) ? j : Array.isArray(j && j.characters) ? j.characters : [];
+    return list.filter((c) => c && ID(Number(c.id)) && typeof c.name === 'string').map((c) => ({ id: Number(c.id), name: c.name, lv: c.baseLv }));
+  }
+  // 和遊戲「離線模擬用的紀錄」讀的相同
+  const record = (id) => req('GET', `/api/characters/${id}/offline-record`);
+  // 和遊戲「重新量測」按鈕送的相同（不帶 guard）
+  const reset = (id) => req('POST', `/api/characters/${id}/commands`, {
+    commandId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(), command: { type: 'effRecReset' },
+  });
+
+  const ago = (ms) => { const m = Math.floor(ms / 60000); if (m < 60) return `${Math.max(1, m)} 分鐘`; const h = Math.floor(m / 60); return h < 48 ? `${h} 小時` : `${Math.floor(h / 24)} 天`; };
+  // 可以量：有紀錄（resetInMs 有值）且 resetInMs ≤ 0
+  function describe(rec) {
+    if (!rec || typeof rec !== 'object') return { can: false, text: '讀不到紀錄' };
+    const slots = Number.isFinite(rec.slots) ? `紀錄 ${rec.slots}/8 格` : '還沒有紀錄';
+    if (rec.resetInMs === undefined || rec.resetInMs === null) return { can: false, text: slots + '；沒有可以重新量測的紀錄' };
+    if (rec.resetInMs > 0) return { can: false, text: `${slots}；約 ${ago(rec.resetInMs)}後才能再量` };
+    return { can: true, text: slots + (rec.resetByChange ? '；換過裝備或改過設定，可以再量一次' : '；可以重新量測') };
+  }
+
+  // ── 畫面 ──
+  function el(tag, css, text) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+  const BTN = 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer';
+  let panel = null, busy = false;
+
+  async function openPanel() {
+    if (panel) { panel.remove(); panel = null; return; }
+    panel = el('div', 'position:fixed;z-index:2147483600;left:50%;top:80px;transform:translateX(-50%);width:460px;max-width:94vw;max-height:80vh;overflow:auto;padding:10px 12px;border:1px solid #556;border-radius:8px;background:#1f2533;color:#e5e7eb;font:13px/1.5 "Microsoft JhengHei",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)');
+    panel.setAttribute('data-pq-effrec', 'panel');
+    const head = el('div', 'display:flex;align-items:center;gap:6px;margin-bottom:6px');
+    const close = el('button', BTN + ';margin-left:auto', '關閉');
+    close.addEventListener('click', openPanel);
+    head.append(el('b', 'font-size:14px', '🔄 全部角色重新量測'), close);
+    const listBox = el('div', '', '讀取中…');
+    const row = el('div', 'display:flex;gap:6px;margin:8px 0;align-items:center');
+    const go = el('button', BTN + ';background:#2f5d9e', '重新量測勾選的角色');
+    const reload = el('button', BTN, '重新讀取');
+    row.append(go, reload);
+    const logBox = el('pre', 'margin:6px 0 0;padding:6px;max-height:160px;overflow:auto;background:#141925;border-radius:4px;white-space:pre-wrap;font:12px/1.4 monospace;display:none');
+    const note = el('div', 'font-size:11px;opacity:.8', '只列這個帳號的角色（其他帳號請在那個帳號的分頁用）。重新量測＝清除那隻角色目前這組設定的離線模擬紀錄，要重新累積 4 格（2 小時）才會再照紀錄模擬；角色、物品、經驗都不會少。每 24 小時只能用一次（換了裝備或改了設定可以再用一次）。');
+    panel.append(head, listBox, row, logBox, note);
+    document.body.append(panel);
+
+    let rows = [];
+    const log = (t) => { logBox.style.display = ''; logBox.textContent = (new Date().toTimeString().slice(0, 8) + ' ' + t + '\n') + logBox.textContent; };
+    const load = async () => {
+      listBox.textContent = '讀取中…'; rows = [];
+      try {
+        const chars = await characters();
+        listBox.textContent = '';
+        if (!chars.length) { listBox.textContent = '這個帳號沒有角色（或還沒登入）'; return; }
+        for (const c of chars) {
+          const line = el('label', 'display:flex;align-items:flex-start;gap:6px;padding:3px 0;border-bottom:1px solid #2f3647');
+          const cb = el('input', 'margin-top:4px'); cb.type = 'checkbox';
+          const info = el('span', 'opacity:.85', '讀取中…');
+          line.append(cb, el('b', 'min-width:96px', c.name), info);
+          listBox.append(line);
+          const r = { c, cb, info, can: false };
+          rows.push(r);
+          try { const d = describe(await record(c.id)); r.can = d.can; info.textContent = d.text; }
+          catch (e) { info.textContent = '讀取失敗：' + e.message; }
+          cb.checked = r.can; cb.disabled = !r.can;
+        }
+      } catch (e) { listBox.textContent = '讀取失敗：' + e.message; }
+    };
+    reload.addEventListener('click', () => { if (!busy) load(); });
+    go.addEventListener('click', async () => {
+      if (busy) return;
+      const pick = rows.filter((r) => r.cb.checked && r.can);
+      if (!pick.length) { log('沒有勾選可以重新量測的角色'); return; }
+      if (!window.confirm(`清除這 ${pick.length} 隻角色目前這組設定的離線模擬紀錄？\n\n${pick.map((r) => r.c.name).join('、')}\n\n清除後要重新累積 4 格（一步一步模擬 2 小時）才會再照紀錄模擬；角色、物品、經驗都不會少。每 24 小時只能用一次。`)) return;
+      busy = true; go.disabled = true;
+      let ok = 0;
+      try {
+        for (const r of pick) {
+          try { await reset(r.c.id); ok++; log(`${r.c.name}：已重新量測`); }
+          catch (e) { log(`${r.c.name}：沒有重新量測（${e.message}）`); }
+        }
+        log(`完成：成功 ${ok} 隻、沒有重新量測 ${pick.length - ok} 隻`);
+        await load();
+      } finally { busy = false; go.disabled = false; }
+    });
+    load();
+  }
+
+  // 放在遊戲「離線模擬用的紀錄」裡（打開那一區就看得到）；畫面重畫時自動補回
+  function mount() {
+    for (const box of document.querySelectorAll('details[aria-label="離線模擬用的紀錄"]')) {
+      if (box.querySelector('[data-pq-effrec="btn"]')) continue;
+      const b = el('button', 'margin:6px 0 2px;padding:2px 8px;border-radius:4px;border:1px solid #8ea3bd;cursor:pointer', '🔄 全部角色重新量測');
+      b.type = 'button';
+      b.className = 'xp-btn small';
+      b.setAttribute('data-pq-effrec', 'btn');
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openPanel(); });
+      box.append(b);
+    }
+  }
+  let pending = false;
+  const later = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; mount(); }, 400); };   // 遊戲畫面常常更新：合併成最多每 0.4 秒檢查一次
+  const ready = () => { mount(); new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
+  if (T) T.api = { describe, characters, record, reset, openPanel };
+})();
+
+  }
+  for (const [key, def, fn] of [['liteMode', false, runLite], ['hideItemIcons', false, runHideIcons], ['vendAuto', false, runAutoVend],
+    ['cartAuto', false, runCartAuto], ['storageGroup', true, runStorageGroup], ['effRecAll', true, runEffRecAll]]) {
+    if (store.get(key, def)) { try { fn(); } catch (e) { /* 出錯不影響本腳本 */ } }
+  }
+
   // ───────── v0.9.0：電腦版 v0.27.35～v0.27.82 的功能移植（和 Android v0.15.0 共用頁面腳本） ─────────
   // 屬性目標值、▲▼ 與技能＋−長按連點
   function runStatAssist() {
@@ -30154,6 +31939,14 @@
 
         body.append(el('div', { class: 'sec', textContent: '⭐ 推薦腳本' }));
         body.append(check('めいこ「P文字冒險Q 互動優化」（快選好友、廣播過濾、HP／SP／負重 HUD、掛機快捷列…）', store.get('meiko', true), (v) => { store.set('meiko', v); st.message = '推薦腳本的開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        const later = (key) => (v) => { store.set(key, v); st.message = '推薦腳本的開關在重新整理後生效'; lastHtmlKey = ''; render(); };
+        body.append(check('🏪 自動擺攤（商人系：依市場價自動定價、開攤、賣完自動回城重新上架）', store.get('vendAuto', false), later('vendAuto')));
+        body.append(check('🛒 手推車掛機（負重到了放進手推車，滿了蝴蝶翅膀回城存倉再回去掛機）', store.get('cartAuto', false), later('cartAuto')));
+        body.append(check('📦 倉庫同種合併取出（很多把一模一樣的裝備合成一列，輸入數量一次取出）', store.get('storageGroup', true), later('storageGroup')));
+        body.append(check('🔄 全部角色重新量測（掛機設定「離線模擬用的紀錄」）', store.get('effRecAll', true), later('effRecAll')));
+        body.append(check('🖼 隱藏背包、倉庫的物品圖片（只留名稱，省記憶體）', store.get('hideItemIcons', false), later('hideItemIcons')));
+        body.append(check('⚡ 省資源模式（關下雪、3D 特效、音樂音效，戰鬥訊息只留 100 行，關畫面動畫）', store.get('liteMode', false), later('liteMode')));
+        body.append(el('div', { class: 'note', textContent: '和電腦版推薦腳本同一份。這幾支如果你另外也在 Stay／Userscripts 裝了，請只留一邊。' }));
         body.append(el('div', { class: 'sec', textContent: '🔎 技能條件選單' }));
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
