@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.11
+// @version      0.11.12
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：12 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.11';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.12';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 12;   // v0.11.8 6 → 12 格（遊戲改成一個帳號最多 12 隻角色同時掛機）
   const SLOT_RE = /^A(1[0-2]|[1-9])$/;
@@ -24335,6 +24335,71 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     return { ok: true, changed: true, note: out.note || '' };
   }
 
+  // ── Android v0.17.13／iOS 0.11.12 神工匠技能「武器精練」（和遊戲物品資訊的「武器精練」按鈕送的一樣：{ type: 'refine', uid, skill: true }） ──
+  //   每次呼叫只做一下：找背包裡名稱完全相同、沒穿在身上、未上鎖、沒損壞、已鑑定、還沒到目標的武器，精煉最高的那一件一級。
+  //   目標 = 目標值、技能等級（武器精練最高只能做到技能等級）、只到安全值時的安全值，三者取小。
+  //   不收 Zeny、每次 SP 5、要背包有這一級的材料；成功率由遊戲照 Job 等級算，失敗時武器損壞消失。
+  const SKILL_SP = 5;
+  async function skillRefineStep(who, equipName, target, onlySafe) {
+    await maps();
+    const p = S.pack;
+    const want = String(equipName || '').replace(/\s+/g, ' ').trim().replace(/^\+\d+\s*/, '');
+    if (!want || want.length > 60) throw new ApiError('BAD_NAME', '裝備名稱不正確');
+    const tgt = Number(target);
+    if (!Number.isInteger(tgt) || tgt < 1 || tgt > 10) throw new ApiError('BAD_TARGET', '目標精煉值要在 +1～+10');
+    const defs = (Array.isArray(p.items) ? p.items : []).filter((d) => d && Number.isSafeInteger(d.id) && d.category === 'equipment'
+      && (`${d.name}${d.cardSlots ? ` [${d.cardSlots}]` : ''}` === want || (!/\[\d\]$/.test(want) && d.name === want && !d.cardSlots)));
+    if (!defs.length) throw new ApiError('NO_ITEM', `遊戲資料裡找不到裝備「${want}」`);
+    if (defs.length > 1) throw new ApiError('NO_ITEM', `遊戲資料裡有好幾種叫「${want}」的裝備，無法分辨`);
+    const def = defs[0];
+    if (!(Array.isArray(def.slots) && def.slots.includes('weapon'))) throw new ApiError('NOT_WEAPON', `神工匠技能「武器精練」只能精煉武器，「${want}」不是武器`);
+    const table = p.refine && p.refine.weapon ? p.refine.weapon[String(def.weaponLevel)] : null;
+    if (!def.refineable || !Array.isArray(table) || !table.length) throw new ApiError('NOT_REFINABLE', `「${want}」不能精煉`);
+    let safe = 0; while (safe < table.length && !(table[safe] && table[safe].breaks)) safe++;
+    const { c } = await findMe(who, false);
+    const id = Number(c.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError('NO_CHARACTER', '角色編號不正確');
+    const g = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+    const snap = g && g.snapshot, ch = snap && snap.character;
+    if (Number(g && g.characterId) !== id || !ch || !Array.isArray(snap.inventory)) throw new ApiError('NO_SNAPSHOT', '讀不到角色資料');
+    if (!Number.isSafeInteger(g.commandRevision)) throw new ApiError('NO_REVISION', '讀不到角色版本，沒有送出');
+    const skillLv = Number(ch.skills && ch.skills.WS_WEAPONREFINE) || 0;
+    if (!skillLv) throw new ApiError('NO_SKILL', '這隻角色沒有學神工匠技能「武器精練」');
+    const limit = Math.min(tgt, skillLv, onlySafe ? safe : 10, table.length);
+    const info = { safe, skillLv, limit, jobLv: Number(ch.jobLv) || null };
+    if (limit <= 0) return Object.assign({ ok: true, done: true, remaining: 0, note: onlySafe ? `安全值是 +0，只到安全值的話不用精煉` : '不用精煉' }, info);
+    const worn = new Set(Object.values(snap.equipment || {}).filter(Number.isSafeInteger));
+    const ok = (x) => x && x.itemId === def.id && Number.isSafeInteger(x.uid) && !x.locked && !x.broken && !x.unidentified && !worn.has(x.uid);
+    const all = snap.inventory.filter(ok);
+    const cands = all.filter((x) => (x.refine || 0) < limit).sort((a, b) => (b.refine || 0) - (a.refine || 0) || a.uid - b.uid);
+    if (!cands.length) return Object.assign({ ok: true, done: true, remaining: 0, total: all.length }, info);
+    const piece = cands[0], lv = piece.refine || 0, step = table[lv] || {};
+    const mat = Number.isSafeInteger(step.material) ? step.material : 0;
+    const matName = mat ? ((S.items.get(mat) || {}).name || `#${mat}`) : '';
+    const bagQty = (inv, iid) => inv.filter((x) => x && x.itemId === iid).reduce((t, x) => t + (x.qty || 1), 0);
+    if (mat && bagQty(snap.inventory, mat) < 1) {
+      let need = 0; for (const x of cands) for (let l = x.refine || 0; l < limit; l++) if (table[l] && table[l].material === mat) need++;
+      return Object.assign({ ok: true, noMaterial: true, material: matName, materialId: mat, need: Math.max(1, need), held: 0, remaining: cands.length }, info);
+    }
+    const sp = Number(ch.sp) || 0;
+    if (sp < SKILL_SP) return Object.assign({ ok: true, waitSp: true, sp, needSp: SKILL_SP, remaining: cands.length }, info);
+    const rate = Number.isFinite(step.rate) && info.jobLv ? Math.max(0, Math.min(100, step.rate + (info.jobLv - 50) / 2)) : null;
+    const commandId = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    const res = await req('POST', `/api/characters/${id}/commands`, { commandId, command: { type: 'refine', uid: piece.uid, skill: true }, expectedCommandRevision: g.commandRevision });
+    delete S.cache.overview;
+    let inv = res && res.view && res.view.snapshot && Array.isArray(res.view.snapshot.inventory) ? res.view.snapshot.inventory : null;
+    if (!inv) {
+      const g2 = await req('GET', `/api/characters/${id}?deferCatchup=1`);
+      inv = g2 && g2.snapshot && Array.isArray(g2.snapshot.inventory) ? g2.snapshot.inventory : null;
+    }
+    if (!inv) throw new ApiError('NO_SNAPSHOT', '精煉後讀不到背包，已停止（請看遊戲訊息）');
+    const after = inv.find((x) => x && x.uid === piece.uid);
+    const to = after ? (after.refine || 0) : null;
+    const result = !after ? 'broke' : to > lv ? 'up' : 'same';
+    const left = inv.filter(ok).filter((x) => (x.refine || 0) < limit).length;
+    return Object.assign({ ok: true, pressed: true, result, from: lv, to, rate, material: matName, remaining: left }, info);
+  }
+
   // 背包右鍵「→ 全角色」：和遊戲物品資訊的「回城：不處理／賣／存倉」「加入／移出丟棄清單」改的欄位相同
   //   回城處理：autoSell（賣）、autoStorage.items（存倉；不是存倉時拿掉 keep），送出時 autoStorage.enabled＝enabled 且清單不是空的
   //   丟棄清單：autoDiscard（最多 500 項）
@@ -24787,6 +24852,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     petInfo: () => petInfo(who),
     petSupply: () => petSupply(who, Number(a.food), String(a.source || ''), Number(a.below), Number(a.qty)),
     profileExportAll: () => profileExportAll(),
+    skillRefineStep: () => skillRefineStep(who, a.equipName, a.target, a.onlySafe === true),
   };
 
   if (op === 'begin') {
@@ -24943,7 +25009,9 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     throw new Error('等不到遊戲伺服器回應');
   }
   const meApi = (task, args) => api(task, Object.assign(whoArgs(), args || {}));
-  P.meApi = meApi;   // Android v0.17.0／iOS 腳本 v0.11.0：技能加點、寵物飼料補給（skill_plus.js）共用
+  P.meApi = meApi;
+  // Android v0.17.13／iOS 0.11.12：自動精煉的神工匠「武器精練」用（同步開始一件工作，之後用 window.__pqApi('poll') 取結果）
+  P.begin = (task, args) => { try { const fn = window.__pqApi; if (typeof fn !== 'function') return { ok: false, error: '遊戲 API 沒有載入' }; return fn('begin', Object.assign({ task }, whoArgs(), args || {})); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };   // Android v0.17.0／iOS 腳本 v0.11.0：技能加點、寵物飼料補給（skill_plus.js）共用
   const charApi = (c, task, args) => api(task, Object.assign({ id: c.id, name: c.name }, args || {}));
 
   // ───────── 介面：提示、對話框（顏色跟著遊戲的日間／夜間） ─────────
@@ -29358,6 +29426,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     if (bad) return bad;
     if (!(Number.isInteger(o.targetPlus) && o.targetPlus >= 1 && o.targetPlus <= 10)) return '目標精煉值需為 +1～+10（遊戲「精煉到 +N」最高 +10）';
     if (o.onlySafe && (o.enriched || o.hd)) return '濃縮／高濃縮只用在超過安全值的精煉，請取消「只精煉到安全值」或取消濃縮選項';
+    if (o.skill && (o.enriched || o.hd)) return '神工匠「武器精練」不能用濃縮／高濃縮礦石，請取消濃縮選項';
     if (!(o.storageMax >= 1 && o.storageMax <= 100)) return '一次從倉庫領取的件數要在 1～100 之間';
     if (!(o.refillBatch >= 1 && o.refillBatch <= 1000)) return '每次補充的材料數量要在 1～1000 之間';
     return null;
@@ -29397,10 +29466,10 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       return st.rows.filter((r) => { const p = RT.parseDisplay(r.text); return isEquipRow(r) && p.name === name && !r.locked && !r.equipped && !p.broken && !p.unidentified; });
     }
     const E = { running: false, stats: null };
-    let stop = false, opt = null, name = '', knownSafe = null, layout = 'classic';
+    let stop = false, opt = null, name = '', knownSafe = null, layout = 'classic', skillCap = null;
     const seen = new Set();
     const pub = () => publish(E.stats);
-    const limit = () => opt.onlySafe && knownSafe != null ? Math.min(opt.targetPlus, knownSafe) : opt.targetPlus;
+    const limit = () => Math.min(opt.onlySafe && knownSafe != null ? Math.min(opt.targetPlus, knownSafe) : opt.targetPlus, opt.skill && skillCap != null ? skillCap : 10);
 
     async function scanChecked() {
       const st = refPage.scan();
@@ -29422,7 +29491,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       const bad = refineValidate(opt);
       if (bad) return bad;
       name = RT.normalizeInputName(opt.equipName);
-      log(`目標 +${opt.targetPlus}` + (opt.onlySafe ? '（只到安全值）' : '（超過安全值' + (opt.hd ? '，+高濃縮' : '') + (opt.enriched ? '，+濃縮' : '') + (opt.stopOnBreak ? '，有一件損壞就停' : '') + '）') + '；使用遊戲的「精煉到 +N」');
+      log(`目標 +${opt.targetPlus}` + (opt.onlySafe ? '（只到安全值）' : '（超過安全值' + (opt.hd ? '，+高濃縮' : '') + (opt.enriched ? '，+濃縮' : '') + (opt.stopOnBreak ? '，有一件損壞就停' : '') + '）') + (opt.skill ? '；使用神工匠技能「武器精練」（一次一級，不收 Zeny）' : '；使用遊戲的「精煉到 +N」'));
       if (opt.fromStorage) await withdrawEquipment(); else await backToBag();
       const st = await scanChecked();
       const equipRows = st.rows.filter(isEquipRow);
@@ -29435,7 +29504,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       if (worn) log(`穿在身上的 ${worn} 件不處理（只精煉背包裡的）`);
       if (locked) log(`已上鎖的 ${locked} 件不處理`);
       if (!candidates(st, name).length) return `沒有可以精煉的【${name}】（都穿在身上、已上鎖、損壞或未鑑定）`;
-      let r = await refinePhase();
+      let r = opt.skill ? await skillPhase() : await refinePhase();
       if (r) return r;
       if (!(opt.fromStorage && opt.storeBack)) {
         if (opt.fromStorage) log('提示：同時勾選「精煉完成的存回倉庫」，才會一批一批繼續從倉庫領取精煉');
@@ -29449,17 +29518,78 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         if ((await withdrawEquipment()) === 0) return finishSummary() + `；倉庫裡已沒有要精煉的【${name}】`;
         log(`── 第 ${cycle} 批 ──`);
         const mark = E.stats.raised + E.stats.destroyed;
-        r = await refinePhase();
+        r = opt.skill ? await skillPhase() : await refinePhase();
         if (r) return r;
         if (E.stats.raised + E.stats.destroyed === mark) return finishSummary() + '；這一批沒有任何精煉進展，停止循環（避免重複領取同樣的裝備）';
       }
     }
 
     function finishSummary() {
-      const parts = [`按了 ${E.stats.presses} 次「精煉到 +N」`, `${E.stats.reached} 件次到達 +${limit()}`];
+      const parts = [opt.skill ? `武器精練 ${E.stats.presses} 次` : `按了 ${E.stats.presses} 次「精煉到 +N」`, `${E.stats.reached} 件次到達 +${limit()}`];
+      if (opt.skill && skillCap != null && opt.targetPlus > skillCap) parts.push(`技能等級只能做到 +${skillCap}`);
       if (opt.onlySafe && knownSafe != null && opt.targetPlus > knownSafe) parts.push(`只到安全值 +${knownSafe}`);
       parts.push(`損壞 ${E.stats.destroyed} 件`);
       return '完成：' + parts.join('；');
+    }
+
+    // Android v0.17.13／iOS 0.11.12 神工匠技能「武器精練」：用遊戲 API 一次精煉一級（和遊戲物品資訊的「武器精練」按鈕相同），不經過精煉 NPC
+    async function skillApi(args) {
+      const P = window.__pqPlus;
+      if (!P || typeof P.begin !== 'function') throw new Abort('遊戲 API 沒有載入，已停止');
+      const b = P.begin('skillRefineStep', args);
+      if (!b || !b.ok) throw new Abort((b && b.error) || '頁面沒有回應，已停止');
+      for (let t = 0; t < 60000; t += 200) {
+        await sleep(200);
+        const q = window.__pqApi('poll', { job: b.job });
+        if (!q) throw new Abort('頁面沒有回應，已停止');
+        if (!q.ok) throw new Abort((q.error || '失敗') + '，已停止');
+        if (q.state === 'done') return q;
+      }
+      throw new Abort('等不到遊戲伺服器回應，已停止');
+    }
+    async function skillPhase() {
+      const SP_WAIT = 180000, MAX = 2000;
+      let noChange = 0, presses = 0, spWait = 0, spLogged = false;
+      const mark = () => { try { const st = refPage.scan(); if (st.ok) candidates(st, name).forEach((c) => seen.add(c.key)); } catch (e) { /* ignore */ } };
+      mark();
+      for (;;) {
+        if (stop) return '使用者停止';
+        const r = await skillApi({ equipName: name, target: opt.targetPlus, onlySafe: !!opt.onlySafe });
+        if (r.safe != null && knownSafe !== r.safe) { knownSafe = r.safe; log(`安全值：+${knownSafe}`); }
+        if (r.skillLv != null && skillCap !== r.skillLv) {
+          skillCap = r.skillLv;
+          log(`神工匠「武器精練」Lv ${skillCap}` + (opt.targetPlus > skillCap ? `（技能等級只能做到 +${skillCap}）` : ''));
+        }
+        E.stats.found = Math.max(E.stats.found, seen.size); pub();
+        if (r.done) { mark(); log(`背包裡的【${name}】都已到 +${limit()}`); return null; }
+        if (r.noMaterial) {
+          if (await refill(r.material, r.need)) continue;
+          throw new Abort(`材料用完：背包沒有【${r.material}】` + (opt.refillMaterial ? '（倉庫也沒有）' : '（可勾選「材料不夠時從倉庫補充」）') + '，已停止');
+        }
+        if (r.waitSp) {
+          if (!spLogged) { log(`⏳ SP 不夠（每次要 ${r.needSp}，目前 ${r.sp}），等 SP 回復…`); spLogged = true; }
+          if ((spWait += 10000) > SP_WAIT) throw new Abort(`SP 不夠，等了 ${SP_WAIT / 60000} 分鐘還沒回復，已停止`);
+          for (let t = 0; t < 10000 && !stop; t += 500) await sleep(500);
+          continue;
+        }
+        spWait = 0; spLogged = false;
+        if (++presses > MAX) throw new Abort(`已經武器精練 ${MAX} 次還沒做完，先停止`);
+        E.stats.presses++;
+        const rate = r.rate != null ? `（成功率約 ${Math.round(r.rate * 10) / 10}%）` : '';
+        if (r.result === 'up') {
+          noChange = 0; E.stats.raised++;
+          if (r.to >= limit()) E.stats.reached++;
+          log(`🔨 武器精練 +${r.from} → +${r.to} 成功${rate}｜還有 ${r.remaining} 件沒到 +${limit()}`);
+        } else if (r.result === 'broke') {
+          noChange = 0; E.stats.destroyed++;
+          log(`💥 武器精練 +${r.from} → +${r.from + 1} 失敗，【${name}】損壞消失${rate}`);
+          if (opt.stopOnBreak) { pub(); return `有一件損壞，照設定停止（損壞 ${E.stats.destroyed} 件）`; }
+        } else {
+          log(`武器精練 +${r.from} → +${r.from + 1} 沒有變化${rate}`);
+          if (++noChange >= 3) throw new Abort('武器精練送出後精煉值沒有改變，已停止（請看遊戲訊息）');
+        }
+        pub();
+      }
     }
 
     async function refinePhase() {
@@ -29808,7 +29938,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
 
     async function run(options) {
       if (E.running) return '已有精煉工作在執行';
-      E.running = true; stop = false; knownSafe = null; seen.clear(); opt = options;
+      E.running = true; stop = false; knownSafe = null; skillCap = null; seen.clear(); opt = options;
       E.stats = { found: 0, presses: 0, raised: 0, reached: 0, destroyed: 0, withdrawn: 0, refilled: 0, stored: 0, waiting: false, stopReason: null };
       page.layout = null;
       let reason;
@@ -32068,7 +32198,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
 
   // ── 自動精煉面板的狀態（設定存在記憶體；目標與勾選記住在 localStorage） ──
   const ref = {
-    name: '', target: store.get('refTarget', 7), onlySafe: store.get('refOnlySafe', true), enriched: false, hd: false, stopOnBreak: store.get('refStop', true),
+    name: '', target: store.get('refTarget', 7), onlySafe: store.get('refOnlySafe', true), skill: store.get('refSkill', false), enriched: false, hd: false, stopOnBreak: store.get('refStop', true),
     fromStorage: false, storageMax: 10, refill: store.get('refRefill', true), refillBatch: 10, storeBack: false,
     bag: null, stored: [], note: '先按「🎒 檢查背包」（會切到背包頁；背包分頁選「全部」或「裝備」、搜尋框清空）。', log: [], stats: null, engine: null, ver: 0,
   };
@@ -32136,18 +32266,20 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
   function refStart() {
     if (busy || ref.engine.running) return;
     if (st.screen !== 'game') { ref.note = '請先進入角色'; refBump(); return; }
-    const o = { equipName: RT.normalizeInputName(ref.name), targetPlus: +ref.target, onlySafe: ref.onlySafe, enriched: !ref.onlySafe && ref.enriched, hd: !ref.onlySafe && ref.hd,
+    const o = { equipName: RT.normalizeInputName(ref.name), targetPlus: +ref.target, onlySafe: ref.onlySafe, skill: !!ref.skill, enriched: !ref.skill && !ref.onlySafe && ref.enriched, hd: !ref.skill && !ref.onlySafe && ref.hd,
       stopOnBreak: ref.stopOnBreak, fromStorage: ref.fromStorage, storageMax: +ref.storageMax, refillMaterial: ref.refill, refillBatch: +ref.refillBatch, storeBack: ref.storeBack };
     const bad = refineValidate(o);
     if (bad) { ref.note = '⚠ ' + bad; refBump(); return; }
     const sum = `裝備：${o.equipName}（名稱完全相同、背包裡沒穿在身上、未上鎖的）\n目標：+${o.targetPlus}` + (o.onlySafe ? '（只到安全值，一定成功）' : '（可超過安全值）') +
-      (!o.onlySafe ? '\n超過安全值：' + [o.enriched ? '用濃縮' : null, o.hd ? '用高濃縮' : null, o.stopOnBreak ? '有一件損壞就停' : '損壞也繼續'].filter(Boolean).join('、') : '') +
+      (o.skill ? '\n方式：神工匠技能「武器精練」（只限武器；最高做到技能等級；不收 Zeny、每次 SP 5；' + (o.stopOnBreak ? '有一件損壞就停' : '損壞也繼續') + '）' : '') +
+      (!o.skill && !o.onlySafe ? '\n超過安全值：' + [o.enriched ? '用濃縮' : null, o.hd ? '用高濃縮' : null, o.stopOnBreak ? '有一件損壞就停' : '損壞也繼續'].filter(Boolean).join('、') : '') +
       (o.fromStorage ? `\n從倉庫領取：每批最多 ${o.storageMax} 件` + (o.storeBack ? '；存回後再領下一批' : '（只領一批）') : '') +
       (o.refillMaterial ? `\n材料不夠時從倉庫補充：每次至少 ${o.refillBatch} 個` : '') + (o.storeBack ? '\n精煉完成的存回倉庫' : '') +
-      '\n\n使用遊戲的「精煉到 +N」，會消耗材料與 Zeny。執行中請停在這個分頁、不要鎖定螢幕。';
+      (o.skill ? '\n\n使用神工匠技能「武器精練」，會消耗材料與 SP。執行中請停在這個分頁、不要鎖定螢幕。' : '\n\n使用遊戲的「精煉到 +N」，會消耗材料與 Zeny。執行中請停在這個分頁、不要鎖定螢幕。');
     if (!confirm('開始自動精煉？\n\n' + sum)) return;
-    if (!o.onlySafe && !confirm('⚠ 損壞風險確認\n\n你關閉了「只精煉到安全值」。超過安全值的精煉可能失敗，失敗時裝備會連同插在上面的卡片一起永久損壞消失（高濃縮的等級例外：只掉 1 級），材料與 Zeny 不退還。\n\n確定要超過安全值精煉嗎？')) return;
-    store.set('refTarget', o.targetPlus); store.set('refOnlySafe', o.onlySafe); store.set('refStop', o.stopOnBreak); store.set('refRefill', o.refillMaterial);
+    if (o.skill && !confirm('⚠ 武器精練的損壞風險\n\n神工匠「武器精練」的成功率照這隻角色的 Job 等級算：超過安全值、或 Job 等級不到 50 時，連安全值以內也可能失敗；失敗時武器會連同插在上面的卡片一起永久損壞消失，材料不退還。\n\n確定要開始嗎？')) return;
+    if (!o.skill && !o.onlySafe && !confirm('⚠ 損壞風險確認\n\n你關閉了「只精煉到安全值」。超過安全值的精煉可能失敗，失敗時裝備會連同插在上面的卡片一起永久損壞消失（高濃縮的等級例外：只掉 1 級），材料與 Zeny 不退還。\n\n確定要超過安全值精煉嗎？')) return;
+    store.set('refTarget', o.targetPlus); store.set('refOnlySafe', o.onlySafe); store.set('refSkill', o.skill); store.set('refStop', o.stopOnBreak); store.set('refRefill', o.refillMaterial);
     busy = '自動精煉';
     keepAwake(true);
     ref.engine.run(o).finally(() => { busy = ''; keepAwake(false); refBump(); });
@@ -32450,8 +32582,12 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       const info = refNameInfo();
       if (info) body.append(el('div', { class: 'note', textContent: info }));
       body.append(el('div', { class: 'row', style: 'align-items:center' }, span('目標 +'), num(ref.target, 64, (v) => { ref.target = v; }), span('（1～10）')));
-      body.append(chk('只精煉到安全值（一定成功，不會損壞）', ref.onlySafe, (x) => { ref.onlySafe = x; }));
-      if (!ref.onlySafe) {
+      body.append(chk('用神工匠技能「武器精練」（只限武器；不收 Zeny、每次 SP 5；不用到精煉城鎮）', ref.skill, (x) => { ref.skill = x; }));
+      body.append(chk(ref.skill ? '只精煉到安全值' : '只精煉到安全值（一定成功，不會損壞）', ref.onlySafe, (x) => { ref.onlySafe = x; }));
+      if (ref.skill) {
+        body.append(el('div', { class: 'note', style: 'color:#c0392b', textContent: '⚠ 武器精練的成功率照 Job 等級算，最高做到技能等級；失敗時武器連同卡片一起損壞消失。不能用濃縮／高濃縮。' }));
+        body.append(chk('有一件損壞就停', ref.stopOnBreak, (x) => { ref.stopOnBreak = x; }));
+      } else if (!ref.onlySafe) {
         body.append(el('div', { class: 'note', style: 'color:#c0392b', textContent: '⚠ 超過安全值失敗時，裝備會連同卡片一起損壞消失（高濃縮的等級只掉 1 級）。' }));
         body.append(chk('超過安全值的那幾級用濃縮礦石（背包要有）', ref.enriched, (x) => { ref.enriched = x; }));
         body.append(chk('高濃縮能用的等級用高濃縮礦石（背包要有）', ref.hd, (x) => { ref.hd = x; }));
