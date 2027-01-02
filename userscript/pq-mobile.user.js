@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.12
+// @version      0.11.13
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：12 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.12';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.13';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 12;   // v0.11.8 6 → 12 格（遊戲改成一個帳號最多 12 隻角色同時掛機）
   const SLOT_RE = /^A(1[0-2]|[1-9])$/;
@@ -24078,7 +24078,8 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
   const pushAway = () => { try { document.dispatchEvent(new CustomEvent('pq-away-close-cfg', { detail: { sec: Math.max(0, Math.min(60, Number(store.get('awayCloseSec', 3)) || 0)) } })); } catch (e) { /* ignore */ } };
   pushAway();
   // 遊戲 API、背包長按選單／→ 全角色、配置檔 → 全角色、隨地圖自動設定、存取錢（自動）
-  window.__pqApi = (
+  // 0.11.13：自己留一份參考（裝了兩份腳本或舊版還在頁面上時，window.__pqApi 可能被舊版蓋掉，新功能會顯示「未知的工作」）
+  const PQ_API = (
 // 遊戲 API（電腦版 MiniGameBrowser v0.27.65 Api/GameApi.js 移植到 Android v0.15.0／iOS 腳本 v0.9.0，三個版本同一套規則）
 // 手機版差別：角色可以用編號（網站自己送出的進入請求 /api/characters/{id}?deferCatchup=1）或名稱指定；多了 roster（同帳號角色清單，唯讀）。
 // 2026-12-23 使用者決定改用遊戲 API（遊戲作者不介意 API，頻率不要太快）。
@@ -24874,6 +24875,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
   return fail('未知的操作');
 })
 );
+  window.__pqApi = PQ_API;
   window.__pqCharName = () => (
 (() => {
   try {
@@ -29534,13 +29536,16 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
 
     // Android v0.17.13／iOS 0.11.12 神工匠技能「武器精練」：用遊戲 API 一次精煉一級（和遊戲物品資訊的「武器精練」按鈕相同），不經過精煉 NPC
     async function skillApi(args) {
-      const P = window.__pqPlus;
-      if (!P || typeof P.begin !== 'function') throw new Abort('遊戲 API 沒有載入，已停止');
-      const b = P.begin('skillRefineStep', args);
-      if (!b || !b.ok) throw new Abort((b && b.error) || '頁面沒有回應，已停止');
+      const P = window.__pqPlus || {};
+      let name = P.me && P.me.name ? P.me.name : '';
+      try { const r = typeof window.__pqCharName === 'function' ? window.__pqCharName() : null; if (r && typeof r.name === 'string' && r.name) name = r.name; } catch (e) { /* ignore */ }
+      const id = P.me && Number.isSafeInteger(P.me.id) && P.me.id > 0 ? P.me.id : null;
+      if (!id && !name) throw new Abort('讀不到目前的角色（請先進入角色），已停止');
+      const b = PQ_API('begin', Object.assign({ task: 'skillRefineStep' }, id ? { id, name } : { name }, args));
+      if (!b || !b.ok) throw new Abort(((b && b.error) || '頁面沒有回應') + '，已停止');
       for (let t = 0; t < 60000; t += 200) {
         await sleep(200);
-        const q = window.__pqApi('poll', { job: b.job });
+        const q = PQ_API('poll', { job: b.job });
         if (!q) throw new Abort('頁面沒有回應，已停止');
         if (!q.ok) throw new Abort((q.error || '失敗') + '，已停止');
         if (q.state === 'done') return q;
@@ -32264,7 +32269,9 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     }
   }
   function refStart() {
-    if (busy || ref.engine.running) return;
+    // 0.11.13：按了沒反應時一定說原因（原因寫在開始按鈕下面，不會被捲到畫面外）
+    if (ref.engine.running) { ref.note = '⚠ 自動精煉已經在執行中'; refBump(); return; }
+    if (busy) { ref.note = `⚠ 「${busy}」正在執行，等它做完再按開始`; refBump(); return; }
     if (st.screen !== 'game') { ref.note = '請先進入角色'; refBump(); return; }
     const o = { equipName: RT.normalizeInputName(ref.name), targetPlus: +ref.target, onlySafe: ref.onlySafe, skill: !!ref.skill, enriched: !ref.skill && !ref.onlySafe && ref.enriched, hd: !ref.skill && !ref.onlySafe && ref.hd,
       stopOnBreak: ref.stopOnBreak, fromStorage: ref.fromStorage, storageMax: +ref.storageMax, refillMaterial: ref.refill, refillBatch: +ref.refillBatch, storeBack: ref.storeBack };
@@ -32276,9 +32283,9 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       (o.fromStorage ? `\n從倉庫領取：每批最多 ${o.storageMax} 件` + (o.storeBack ? '；存回後再領下一批' : '（只領一批）') : '') +
       (o.refillMaterial ? `\n材料不夠時從倉庫補充：每次至少 ${o.refillBatch} 個` : '') + (o.storeBack ? '\n精煉完成的存回倉庫' : '') +
       (o.skill ? '\n\n使用神工匠技能「武器精練」，會消耗材料與 SP。執行中請停在這個分頁、不要鎖定螢幕。' : '\n\n使用遊戲的「精煉到 +N」，會消耗材料與 Zeny。執行中請停在這個分頁、不要鎖定螢幕。');
-    if (!confirm('開始自動精煉？\n\n' + sum)) return;
-    if (o.skill && !confirm('⚠ 武器精練的損壞風險\n\n神工匠「武器精練」的成功率照這隻角色的 Job 等級算：超過安全值、或 Job 等級不到 50 時，連安全值以內也可能失敗；失敗時武器會連同插在上面的卡片一起永久損壞消失，材料不退還。\n\n確定要開始嗎？')) return;
-    if (!o.skill && !o.onlySafe && !confirm('⚠ 損壞風險確認\n\n你關閉了「只精煉到安全值」。超過安全值的精煉可能失敗，失敗時裝備會連同插在上面的卡片一起永久損壞消失（高濃縮的等級例外：只掉 1 級），材料與 Zeny 不退還。\n\n確定要超過安全值精煉嗎？')) return;
+    if (!confirm('開始自動精煉？\n\n' + sum)) { ref.note = '已取消（沒有開始）'; refBump(); return; }
+    if (o.skill && !confirm('⚠ 武器精練的損壞風險\n\n神工匠「武器精練」的成功率照這隻角色的 Job 等級算：超過安全值、或 Job 等級不到 50 時，連安全值以內也可能失敗；失敗時武器會連同插在上面的卡片一起永久損壞消失，材料不退還。\n\n確定要開始嗎？')) { ref.note = '已取消（沒有開始）'; refBump(); return; }
+    if (!o.skill && !o.onlySafe && !confirm('⚠ 損壞風險確認\n\n你關閉了「只精煉到安全值」。超過安全值的精煉可能失敗，失敗時裝備會連同插在上面的卡片一起永久損壞消失（高濃縮的等級例外：只掉 1 級），材料與 Zeny 不退還。\n\n確定要超過安全值精煉嗎？')) { ref.note = '已取消（沒有開始）'; refBump(); return; }
     store.set('refTarget', o.targetPlus); store.set('refOnlySafe', o.onlySafe); store.set('refSkill', o.skill); store.set('refStop', o.stopOnBreak); store.set('refRefill', o.refillMaterial);
     busy = '自動精煉';
     keepAwake(true);
@@ -32600,6 +32607,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       body.append(el('div', { class: 'row' },
         btn('▶ 開始', refStart, { disabled: running || !!busy }),
         btn('■ 停止', () => ref.engine.requestStop(), { disabled: !running })));
+      if (ref.note) body.append(el('div', { class: 'note', style: /^⚠/.test(ref.note) ? 'color:#c0392b;font-weight:bold' : 'font-weight:bold', textContent: ref.note }));
       body.append(el('div', { class: 'note', textContent: '執行中請停在這個分頁、不要鎖定螢幕（會自動保持螢幕亮著）。穿在身上、上鎖的不處理。' }));
       body.append(el('div', { class: 'log', textContent: ref.log.join('\n') || '（沒有紀錄）' }));
     }
