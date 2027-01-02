@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.10
+// @version      0.11.11
 // @description  P文字冒險Q 的 iPhone Safari 輔助面板：12 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
@@ -29,7 +29,7 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.10';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.11';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
   const PER_GROUP = 12;   // v0.11.8 6 → 12 格（遊戲改成一個帳號最多 12 隻角色同時掛機）
   const SLOT_RE = /^A(1[0-2]|[1-9])$/;
@@ -29484,7 +29484,13 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         const [lv, n] = btn;
         if (lv !== limit()) throw new Abort(`「精煉到 +N」按鈕是 +${lv}，與預期的 +${limit()} 不同，已停止`);
         const expected = candidates(await scanChecked(), name).filter((c) => plusOf(c) < lv);
-        if (n === 0) { if (++zero > 2) throw new Abort('遊戲顯示沒有要精煉的（0 件），已停止'); continue; }
+        if (n === 0) {
+          // 遊戲規定：超過安全值要這隻角色穿得上才能精煉；穿不上的只能到安全值，已經在安全值的就顯示 0 件
+          if (knownSafe != null && lv > knownSafe && expected.length && expected.every((c) => plusOf(c) >= knownSafe))
+            throw new Abort(`遊戲顯示沒有要精煉的（0 件）：背包裡的【${name}】都已經是安全值 +${knownSafe}。遊戲規定超過安全值要「這隻角色穿得上」才能精煉，請換能裝備這件的角色（職業、等級要符合）再開始，已停止`);
+          if (++zero > 2) throw new Abort('遊戲顯示沒有要精煉的（0 件）' + (cur.preview ? `（${cur.preview.replace(/^預覽：/, '')}）` : '') + '，已停止');
+          continue;
+        }
         if (n > expected.length) throw new Abort(`遊戲要精煉 ${n} 件，比背包中名稱完全相同、未上鎖、沒穿在身上的 ${expected.length} 件還多（可能有看不出差異的同種裝備），為避免精煉到別的裝備已停止`);
         if (n < expected.length) log(`遊戲這次處理 ${n} 件（另 ${expected.length - n} 件和這一件不完全相同，例如卡片不同，或這隻角色穿不上不能超過安全值）`);
         if (await refillFor(cur)) continue;
