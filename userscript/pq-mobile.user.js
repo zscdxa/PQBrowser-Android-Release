@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         P文字冒險Q 行動版輔助（iPhone Safari）
 // @namespace    https://github.com/zscdxa/PQBrowser-Android-Release
-// @version      0.11.6
-// @description  P文字冒險Q 的 iPhone Safari 輔助面板：6 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
+// @version      0.11.9
+// @description  P文字冒險Q 的 iPhone Safari 輔助面板：12 格角色快速換角色（換帳號請切換 Safari 設定檔）、固定角色自動選角、掉回選角畫面自動重新進入、開始／停止掛機、存取錢（可自動）、統計歸零、地圖掉落、自動寄信、背包長按選單與 → 全角色、配置檔 → 全角色／改名／排序、掛機設定各區塊套用到全部角色、戰鬥訊息自動跟回最新、內建 Mark Jheng 的技能加點與寵物補給增強器、隨地圖自動設定、怪物批次、屬性與技能長按連點、背景圖片、環境檢測；內建 めいこ「P文字冒險Q 互動優化」（MIT）。只在 playpq.com 執行，不碰帳號密碼、不連其他網站。
 // @author       墨嶽
 // @match        https://playpq.com/*
 // @run-at       document-start
@@ -29,9 +29,10 @@
   if (window.__pqMobile) return;
   window.__pqMobile = true;
 
-  const VERSION = '0.11.6';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
+  const VERSION = '0.11.9';   // v0.11.3：由 build.py 從上方 @version 帶入（之前忘了改，一直顯示 0.9.3）
   // v0.9.3 使用者要求：取消 A／B 組（換帳號用 Safari 設定檔，每個設定檔的腳本資料本來就分開），只留 6 格角色；內部仍用 A1～A6 保留原本的固定角色
-  const PER_GROUP = 6;
+  const PER_GROUP = 12;   // v0.11.8 6 → 12 格（遊戲改成一個帳號最多 12 隻角色同時掛機）
+  const SLOT_RE = /^A(1[0-2]|[1-9])$/;
   const slotLabel = (s) => '角色 ' + String(s).slice(1);
   const REENTER_DELAY_MS = 5_000;   // v0.9.3 和電腦版一樣：掉回選角畫面 5 秒後自動進入
   const REENTER_WINDOW_MS = 60 * 60_000;
@@ -81,15 +82,15 @@
   if (!tabId) { tabId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); session.set('tabId', tabId); }
   let slotSince = session.get('slotSince') || Date.now();
   const firstSlot = (() => {
-    const mine = /^A[1-6]$/.test(session.get('slot') || '') ? session.get('slot') : null;
+    const mine = SLOT_RE.test(session.get('slot') || '') ? session.get('slot') : null;
     if (mine) return mine;
     const others = liveTabs().filter((x) => x.id !== tabId);
     let last = store.get('slot', 'A1');
-    if (!/^A[1-6]$/.test(last)) last = 'A1';   // v0.9.3 舊的 B 組格子改回角色 1
+    if (!SLOT_RE.test(last)) last = 'A1';   // v0.9.3 舊的 B 組格子改回角色 1
     if (!others.some((x) => x.slot === last)) return last;
-    // 上次的格子別的分頁在用：挑下一個有固定角色、沒有分頁在用的格子（依序開 6 個分頁會自動分到角色 1～6）
+    // 上次的格子別的分頁在用：挑下一個有固定角色、沒有分頁在用的格子（依序開好幾個分頁會自動分到角色 1、2、3…）
     const b = store.get('bindings', {});
-    const all = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'];
+    const all = Array.from({ length: PER_GROUP }, (_, i) => 'A' + (i + 1));
     return all.find((x) => b[x] && !others.some((o) => o.slot === x)) || last;
   })();
   session.set('slot', firstSlot);
@@ -124,7 +125,7 @@
 // [原始腳本標頭]
 // 原始 @name         P文字冒險Q 互動優化｜快選好友・廣播過濾・負重 HUD
 // 原始 @namespace    https://playpq.com/
-// 原始 @version      2.02
+// 原始 @version      2.02.2
 // 原始 @description  為《P文字冒險Q (playpq.com)》新增好友寄送／交易內嵌選取（單向不可寄紅字提示）、標題列第二排 HP／SP／負重與 Zeny（同原標題字體大小・不隨廣播跳動・單格防閃爍）、原生 HP／SP 血條亮綠藍底色與數字描邊強化、夜間與省電預設、過濾廣播與獨立廣播分類頁籤、「離開期間報告」快捷關閉，以及掛機／蝶翅／設定檔快捷列（全角色開停掛、回儲存地點、批次切換與寫回伺服器設定檔排序、官方按鈕同步鎖定）。
 // 原始 @license      MIT
 // 原始 @match        https://playpq.com/*
@@ -6545,9 +6546,16 @@
     const showStartAll = isMultiCharAccount;
     const showAllWingBtn = isMultiCharAccount;
 
-    const isVerticalStack =
-      (stackEl.className || '').includes('flex-col') ||
-      (typeof getComputedStyle === 'function' && getComputedStyle(stackEl).flexDirection === 'column');
+    // 極簡修改：測試版介面的按鈕容器不一定是 flex-col（可能是 grid／block），只要不是橫向並排就套用兩欄排列
+    let isVerticalStack = (stackEl.className || '').includes('flex-col');
+    if (!isVerticalStack && typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(stackEl);
+      const disp = cs.display || '';
+      if (stackEl.getAttribute('data-ro-aside-stack') === '1') isVerticalStack = true;
+      else if (disp.includes('flex')) isVerticalStack = cs.flexDirection === 'column' || cs.flexDirection === 'column-reverse';
+      else if (disp.includes('grid')) isVerticalStack = (cs.gridTemplateColumns || '').trim().split(/\s+/).length <= 1;
+      else isVerticalStack = disp === 'block' || disp === 'flow-root';
+    }
 
     if (isVerticalStack) {
       stackEl.setAttribute('data-ro-aside-stack', '1');
@@ -7613,7 +7621,7 @@
 // [原始腳本標頭]
 // 原始 @name         PQ 技能加點與寵物補給增強器
 // 原始 @namespace    https://github.com/mark09012003/ro-idle-mvp-config-generator
-// 原始 @version      1.42.5-mgb
+// 原始 @version      1.44.83.2-mgb
 // 原始 @description  為 playpq.com 加入三欄式技能樹加點（一鍵點滿、前置／後續標記、先排二轉＋一轉點數提醒、固定四格按鈕）與寵物頁面快速飼料補給設定。
 // 原始 @author       Mark Jheng
 // 原始 @match        https://playpq.com/*
@@ -7623,13 +7631,14 @@
 // 原始 @downloadURL  https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-skill-pet-enhancer.user.js
 // 原始 @updateURL    https://raw.githubusercontent.com/mark09012003/ro-idle-mvp-config-generator/main/userscripts/pq-skill-pet-enhancer.user.js
 // [原始腳本標頭結束]
-// P文字冒險Q極簡瀏覽器內建版本（Android v0.17.2／iOS 腳本 v0.11.2）：原作者 Mark Jheng 的 v1.42.5（作者同意內建），內容是作者原版。
-// v1.42.5 已修正舊版點職業／技能分頁會自己一直重畫、讓網頁卡死的問題；這裡只加上極簡瀏覽器的網站檢查。
+// P文字冒險Q極簡瀏覽器內建版本（Android v0.17.7／iOS 腳本 v0.11.7）：原作者 Mark Jheng 的 v1.44.83（作者同意內建），加上極簡瀏覽器的網站檢查，
+// 以及 [MGB] 修正：遊戲更新後資源包同時有新舊兩版索引，原版只認新版 → 職業／技能名稱對不上畫面、技能頁不會變成雙排；現在新舊都認得，對不上時改用畫面上的名稱比對。（和電腦版 v0.28.16 同一份）
 
 (function () {
   "use strict";
 
   if (window.location.hostname !== 'playpq.com') return;   // 只在遊戲網站執行（極簡瀏覽器的檢查規則）
+
   if (window.__pqTmSkillPetLoaded) return;
   window.__pqTmSkillPetLoaded = true;
 
@@ -7704,13 +7713,13 @@
     if (!document.getElementById("pq-tm-skill-pet-style")) {
       const style = document.createElement("style");
       style.id = "pq-tm-skill-pet-style";
-      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-novice-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11.5px;\n  color: var(--text-dim, #64748b);\n  cursor: pointer;\n  user-select: none;\n  white-space: nowrap;\n}\n\n.pq-sk-novice-toggle[hidden] {\n  display: none !important;\n}\n\n.pq-sk-novice-cb {\n  margin: 0;\n  cursor: pointer;\n}\n\n.pq-sk-preview-group {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-sk-preview-group[hidden] {\n  display: none !important;\n}\n\n.pq-sk-preview-btn {\n  font-weight: 700;\n  color: #6d28d9;\n  border-color: rgba(139, 92, 246, 0.45) !important;\n  background: rgba(139, 92, 246, 0.12) !important;\n}\n\n.pq-sk-branch-btn[aria-pressed=\"true\"] {\n  background: rgba(139, 92, 246, 0.22) !important;\n  border-color: rgba(139, 92, 246, 0.65) !important;\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-preview-exit-btn {\n  color: var(--text-dim, #64748b);\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-pts-pill.is-sim {\n  background: rgba(139, 92, 246, 0.16);\n  border-color: rgba(139, 92, 246, 0.45);\n  color: #6d28d9;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: repeat(2, minmax(272px, 1fr));\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-sim-badge {\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-sim-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #6d28d9;\n  background: rgba(139, 92, 246, 0.12);\n  border-bottom: 1px solid rgba(139, 92, 246, 0.32);\n}\n\n.pq-sk-sim-note.is-ready {\n  color: var(--ok, #16a34a);\n  background: rgba(34, 197, 94, 0.12);\n  border-bottom-color: rgba(34, 197, 94, 0.32);\n}\n\n.pq-sk-sim-note.is-warn {\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom-color: rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar.is-sim {\n  border-color: rgba(139, 92, 246, 0.55);\n}\n\n.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #6d28d9;\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: 310px;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-sim-note.is-warn,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n  .pq-sk-preview-btn,\n  .pq-sk-branch-btn[aria-pressed=\"true\"],\n  .pq-sk-pts-pill.is-sim,\n  .pq-sk-col-spent.is-sim-badge,\n  .pq-sk-sim-note:not(.is-ready):not(.is-warn),\n  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }\n}\n\nhtml.night .pq-sk-preview-btn,\nhtml.night .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml.night .pq-sk-pts-pill.is-sim,\nhtml.night .pq-sk-col-spent.is-sim-badge,\nhtml.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nhtml[data-theme=\"dark\"] .pq-sk-preview-btn,\nhtml[data-theme=\"dark\"] .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml[data-theme=\"dark\"] .pq-sk-pts-pill.is-sim,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-sim-badge,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml[data-theme=\"dark\"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nbody.dark .pq-sk-preview-btn,\nbody.dark .pq-sk-branch-btn[aria-pressed=\"true\"],\nbody.dark .pq-sk-pts-pill.is-sim,\nbody.dark .pq-sk-col-spent.is-sim-badge,\nbody.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nbody.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #c4b5fd;\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-sim-note.is-warn,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-sim-note.is-warn,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
+      style.textContent = "/* === skill-tree-enhancer.css === */\n.pq-sk-panel {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  min-width: 0;\n  box-sizing: border-box;\n}\n\n.pq-sk-panel > h4 {\n  order: 1;\n}\n\n.pq-sk-toolbar {\n  order: 0;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin: 2px 0 6px;\n  padding: 4px 8px;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 5px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.08)));\n  font-size: 11.5px;\n}\n\n.pq-sk-panel > ul {\n  order: 2;\n}\n\n.pq-sk-panel.pq-sk-hide-native > h4,\n.pq-sk-panel.pq-sk-hide-native > ul,\n.pq-sk-hidden-tablist {\n  display: none !important;\n}\n\n.pq-sk-mode-btn[aria-pressed=\"true\"] {\n  background: var(--tab-on, rgba(59, 130, 246, 0.18));\n  font-weight: 700;\n}\n\n.pq-sk-novice-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  font-size: 11.5px;\n  color: var(--text-dim, #64748b);\n  cursor: pointer;\n  user-select: none;\n  white-space: nowrap;\n}\n\n.pq-sk-novice-toggle[hidden] {\n  display: none !important;\n}\n\n.pq-sk-novice-cb {\n  margin: 0;\n  cursor: pointer;\n}\n\n.pq-sk-preview-group {\n  display: inline-flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-sk-preview-group[hidden] {\n  display: none !important;\n}\n\n.pq-sk-preview-btn {\n  font-weight: 700;\n  color: #6d28d9;\n  border-color: rgba(139, 92, 246, 0.45) !important;\n  background: rgba(139, 92, 246, 0.12) !important;\n}\n\n.pq-sk-branch-btn[aria-pressed=\"true\"] {\n  background: rgba(139, 92, 246, 0.22) !important;\n  border-color: rgba(139, 92, 246, 0.65) !important;\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-preview-exit-btn {\n  color: var(--text-dim, #64748b);\n}\n\n.pq-sk-pts-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: rgba(59, 130, 246, 0.14);\n  border: 1px solid rgba(59, 130, 246, 0.35);\n  color: var(--select, #2563eb);\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-pts-pill.is-sim {\n  background: rgba(139, 92, 246, 0.16);\n  border-color: rgba(139, 92, 246, 0.45);\n  color: #6d28d9;\n}\n\n.pq-sk-hint {\n  margin-left: auto;\n  color: var(--text-dim, #64748b);\n  font-size: 11px;\n}\n\n/* ── Clean 3-Column Board (ro.ntome.com style: 初學 | 一轉 | 二轉) ─────────── */\n.pq-sk-board-wrap {\n  order: 1;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto;\n  container-type: inline-size;\n  padding-bottom: 2px;\n}\n\n.pq-sk-board {\n  display: grid;\n  gap: 8px;\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.pq-sk-board.pq-sk-cols-1 {\n  grid-template-columns: minmax(0, 1fr);\n}\n\n.pq-sk-board.pq-sk-cols-2 {\n  grid-template-columns: repeat(2, minmax(272px, 1fr));\n}\n\n.pq-sk-board.pq-sk-cols-3 {\n  grid-template-columns: minmax(268px, 0.96fr) minmax(276px, 1.02fr) minmax(276px, 1.02fr);\n}\n\n.pq-sk-board.pq-sk-cols-4 {\n  grid-template-columns: minmax(258px, 0.92fr) repeat(3, minmax(266px, 1.02fr));\n}\n\n@container (max-width: 640px) {\n  .pq-sk-board.pq-sk-cols-2,\n  .pq-sk-board.pq-sk-cols-3,\n  .pq-sk-board.pq-sk-cols-4 {\n    grid-template-columns: none;\n    grid-auto-flow: column;\n    grid-auto-columns: minmax(268px, 88cqw);\n  }\n}\n\n.pq-sk-col {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  border: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.35)));\n  border-radius: 6px;\n  background: var(--face-2, var(--face, rgba(148, 163, 184, 0.04)));\n  overflow: hidden;\n}\n\n.pq-sk-col-head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 6px;\n  padding: 5px 8px;\n  border-bottom: 1px solid var(--edge-mid, var(--border, rgba(148, 163, 184, 0.3)));\n  background: var(--tab-on, rgba(148, 163, 184, 0.14));\n  font-size: 12px;\n  font-weight: 700;\n}\n\n.pq-sk-col-title {\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-col-spent {\n  flex-shrink: 0;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--text-dim, #64748b);\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-sk-col-spent.is-quota-short {\n  color: #d97706;\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-quota-met {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-col-spent.is-sim-badge {\n  color: #6d28d9;\n  font-weight: 700;\n}\n\n.pq-sk-quota-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom: 1px solid rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-sim-note {\n  padding: 4px 8px;\n  font-size: 11px;\n  font-weight: 600;\n  line-height: 1.35;\n  color: #6d28d9;\n  background: rgba(139, 92, 246, 0.12);\n  border-bottom: 1px solid rgba(139, 92, 246, 0.32);\n}\n\n.pq-sk-sim-note.is-ready {\n  color: var(--ok, #16a34a);\n  background: rgba(34, 197, 94, 0.12);\n  border-bottom-color: rgba(34, 197, 94, 0.32);\n}\n\n.pq-sk-sim-note.is-warn {\n  color: #b45309;\n  background: rgba(245, 158, 11, 0.14);\n  border-bottom-color: rgba(245, 158, 11, 0.35);\n}\n\n.pq-sk-draft-bar.is-sim {\n  border-color: rgba(139, 92, 246, 0.55);\n}\n\n.pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #6d28d9;\n}\n\n.pq-sk-draft-bar {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n  margin-top: 8px;\n  padding: 6px 10px;\n  border-radius: 5px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.45));\n  background: var(--face-2, #1e293b);\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n\n.pq-sk-draft-msg {\n  flex: 1;\n  min-width: 180px;\n  color: var(--select, #2563eb);\n  font-weight: 600;\n}\n\n.pq-sk-draft-msg.is-warn {\n  color: #d97706;\n}\n\n.pq-sk-draft-msg.is-error {\n  color: var(--danger, #ef4444);\n}\n\n.pq-sk-confirm-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-sk-col-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 5px;\n}\n\n/* Clean flat single-row skill block */\n.pq-sk-card {\n  position: relative;\n  display: flex;\n  flex-direction: column;\n  padding: 4px 6px;\n  border-radius: 4px;\n  border: 1.5px solid transparent;\n  background: var(--face, rgba(148, 163, 184, 0.07));\n  cursor: pointer;\n  transition: background-color 0.12s ease, border-color 0.12s ease;\n}\n\n.pq-sk-card.is-learned {\n  background: rgba(59, 130, 246, 0.11);\n}\n\n.pq-sk-card.is-maxed {\n  background: rgba(34, 197, 94, 0.11);\n}\n\n.pq-sk-card.is-muted {\n  opacity: 0.5;\n}\n\n.pq-sk-card:hover {\n  border-color: rgba(148, 163, 184, 0.6);\n}\n\n.pq-sk-card.is-pinned {\n  border-color: var(--select, #3b82f6);\n}\n\n.pq-sk-card-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px;\n  min-width: 0;\n  min-height: 24px;\n}\n\n.pq-sk-card-name {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  min-width: 0;\n  flex: 1;\n}\n\n.pq-sk-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  border-radius: 3px;\n  object-fit: contain;\n}\n\n.pq-sk-tooltip-title-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n}\n\n.pq-sk-tooltip-title-wrap .pq-sk-icon {\n  width: 22px;\n  height: 22px;\n}\n\n.pq-sk-name-txt {\n  font-size: 12.5px;\n  font-weight: 500;\n  line-height: 1.3;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.pq-sk-card.is-learned .pq-sk-name-txt {\n  font-weight: 600;\n}\n\n.pq-sk-tag {\n  flex-shrink: 0;\n  padding: 0 3px;\n  border-radius: 3px;\n  background: rgba(148, 163, 184, 0.22);\n  color: var(--text-dim, #64748b);\n  font-size: 9.5px;\n  font-weight: 700;\n  line-height: 1.4;\n}\n\n.pq-sk-card-ctrl {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  flex-shrink: 0;\n}\n\n.pq-sk-lv {\n  font-size: 11.5px;\n  font-weight: 600;\n  color: var(--text-dim, #94a3b8);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  width: 30px;\n  text-align: right;\n  padding-right: 2px;\n}\n\n.pq-sk-lv.is-has {\n  color: inherit;\n}\n\n.pq-sk-lv.is-preview {\n  color: var(--select, #2563eb);\n  font-weight: 700;\n}\n\n.pq-sk-lv.is-max {\n  color: var(--ok, #16a34a);\n  font-weight: 700;\n}\n\n.pq-sk-mini-btn {\n  width: 22px !important;\n  min-width: 22px !important;\n  height: 22px !important;\n  padding: 0 !important;\n  font-size: 11px !important;\n  line-height: 20px !important;\n  font-weight: 700;\n  text-align: center;\n  box-sizing: border-box;\n}\n\n.pq-sk-mini-btn:disabled {\n  opacity: 0.24 !important;\n  cursor: default;\n}\n\n.pq-sk-clear-btn:not(:disabled) {\n  color: #dc2626;\n}\n\n.pq-sk-action-btn {\n  padding: 0 7px !important;\n  font-size: 11px !important;\n  font-weight: 700;\n  white-space: nowrap;\n}\n\n.pq-sk-max-btn:not(:disabled) {\n  color: var(--select, #2563eb);\n}\n\n/* Hover prerequisite / downstream badges without recoloring skill rows */\n.pq-sk-card.pq-sk-hl-self {\n  border-color: var(--select, #3b82f6);\n  transition: none;\n}\n\n.pq-sk-card[data-pq-req-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-req-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #d97706;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n.pq-sk-card[data-pq-unlock-badge] .pq-sk-card-name::after {\n  content: attr(data-pq-unlock-badge);\n  flex-shrink: 0;\n  padding: 0 5px;\n  border-radius: 3px;\n  background: #0284c7;\n  color: #fff;\n  font-size: 10px;\n  font-weight: 700;\n  line-height: 1.45;\n}\n\n/* Pinned inline description (only visible when user clicks card) */\n.pq-sk-card-desc {\n  margin-top: 4px;\n  padding-top: 5px;\n  border-top: 1px dashed var(--edge-mid, rgba(148, 163, 184, 0.35));\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  font-size: 11px;\n  line-height: 1.4;\n}\n\n/* Floating Hover Tooltip */\n.pq-sk-tooltip {\n  position: fixed;\n  z-index: 2147483635;\n  max-width: min(310px, calc(100vw - 16px));\n  max-height: calc(100dvh - 16px);\n  overflow-y: auto;\n  min-width: 210px;\n  padding: 8px 10px;\n  border-radius: 7px;\n  border: 1px solid rgba(148, 163, 184, 0.5);\n  background: rgba(15, 23, 42, 0.96);\n  color: #f1f5f9;\n  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);\n  font-size: 11.5px;\n  line-height: 1.42;\n  pointer-events: none;\n  backdrop-filter: blur(6px);\n}\n\n.pq-sk-tooltip-head {\n  display: flex;\n  align-items: baseline;\n  justify-content: space-between;\n  gap: 8px;\n  margin-bottom: 5px;\n  padding-bottom: 4px;\n  border-bottom: 1px solid rgba(148, 163, 184, 0.25);\n  font-size: 12.5px;\n}\n\n.pq-sk-tooltip-lv {\n  font-size: 11px;\n  color: #93c5fd;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n\n.pq-sk-tooltip-body {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-sk-desc-row {\n  word-break: break-word;\n}\n\n.pq-sk-desc-tag {\n  display: inline-block;\n  margin-right: 5px;\n  padding: 0 4px;\n  border-radius: 3px;\n  background: rgba(59, 130, 246, 0.22);\n  color: var(--select, #2563eb);\n  font-size: 10px;\n  font-weight: 700;\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag {\n  color: #93c5fd;\n}\n\n.pq-sk-desc-tag.is-next {\n  background: rgba(34, 197, 94, 0.2);\n  color: var(--ok, #16a34a);\n}\n\n.pq-sk-tooltip .pq-sk-desc-tag.is-next {\n  color: #86efac;\n}\n\n.pq-sk-desc-empty {\n  color: var(--text-dim, #94a3b8);\n}\n\n.pq-sk-desc-warn {\n  color: var(--danger, #ef4444);\n  font-weight: 600;\n}\n\n.pq-sk-tooltip .pq-sk-desc-warn {\n  color: #fca5a5;\n}\n\n.pq-sk-desc-rel {\n  font-size: 10.5px;\n  color: #b45309;\n}\n\n.pq-sk-desc-rel.is-unlock {\n  color: #0369a1;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel {\n  color: #fcd34d;\n}\n\n.pq-sk-tooltip .pq-sk-desc-rel.is-unlock {\n  color: #7dd3fc;\n}\n\n.pq-sk-tooltip-foot {\n  margin-top: 2px;\n  padding-top: 4px;\n  border-top: 1px solid rgba(148, 163, 184, 0.2);\n  font-size: 10px;\n  color: #94a3b8;\n  text-align: right;\n}\n\ndiv[role=\"region\"][aria-label=\"技能點預覽\"] {\n  position: sticky;\n  bottom: 8px;\n  z-index: 20;\n  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);\n}\n\n/* 手機／短螢幕最佳化：解除過多 sticky 區塊佔用高度 */\n@media (max-height: 580px), (max-width: 680px) {\n  .pq-sk-col-head {\n    position: static;\n  }\n  div[role=\"region\"][aria-label=\"技能點預覽\"] {\n    bottom: 2px;\n  }\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-sk-desc-rel,\n  .pq-sk-col-spent.is-quota-short,\n  .pq-sk-quota-note,\n  .pq-sk-sim-note.is-warn,\n  .pq-sk-draft-msg.is-warn { color: #fbbf24; }\n  .pq-sk-desc-rel.is-unlock { color: #38bdf8; }\n  .pq-sk-clear-btn:not(:disabled) { color: #f87171; }\n  .pq-sk-preview-btn,\n  .pq-sk-branch-btn[aria-pressed=\"true\"],\n  .pq-sk-pts-pill.is-sim,\n  .pq-sk-col-spent.is-sim-badge,\n  .pq-sk-sim-note:not(.is-ready):not(.is-warn),\n  .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) { color: #c4b5fd; }\n}\n\nhtml.night .pq-sk-preview-btn,\nhtml.night .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml.night .pq-sk-pts-pill.is-sim,\nhtml.night .pq-sk-col-spent.is-sim-badge,\nhtml.night .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml.night .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nhtml[data-theme=\"dark\"] .pq-sk-preview-btn,\nhtml[data-theme=\"dark\"] .pq-sk-branch-btn[aria-pressed=\"true\"],\nhtml[data-theme=\"dark\"] .pq-sk-pts-pill.is-sim,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-sim-badge,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nhtml[data-theme=\"dark\"] .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error),\nbody.dark .pq-sk-preview-btn,\nbody.dark .pq-sk-branch-btn[aria-pressed=\"true\"],\nbody.dark .pq-sk-pts-pill.is-sim,\nbody.dark .pq-sk-col-spent.is-sim-badge,\nbody.dark .pq-sk-sim-note:not(.is-ready):not(.is-warn),\nbody.dark .pq-sk-draft-bar.is-sim .pq-sk-draft-msg:not(.is-error) {\n  color: #c4b5fd;\n}\n\nhtml.night .pq-sk-clear-btn:not(:disabled),\nhtml[data-theme=\"dark\"] .pq-sk-clear-btn:not(:disabled),\nbody.dark .pq-sk-clear-btn:not(:disabled) {\n  color: #f87171;\n}\n\nhtml.night .pq-sk-desc-rel,\nhtml.night .pq-sk-col-spent.is-quota-short,\nhtml.night .pq-sk-quota-note,\nhtml.night .pq-sk-sim-note.is-warn,\nhtml.night .pq-sk-draft-msg.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel,\nhtml[data-theme=\"dark\"] .pq-sk-col-spent.is-quota-short,\nhtml[data-theme=\"dark\"] .pq-sk-quota-note,\nhtml[data-theme=\"dark\"] .pq-sk-sim-note.is-warn,\nhtml[data-theme=\"dark\"] .pq-sk-draft-msg.is-warn,\nbody.dark .pq-sk-desc-rel,\nbody.dark .pq-sk-col-spent.is-quota-short,\nbody.dark .pq-sk-quota-note,\nbody.dark .pq-sk-sim-note.is-warn,\nbody.dark .pq-sk-draft-msg.is-warn {\n  color: #fbbf24;\n}\n\nhtml.night .pq-sk-desc-rel.is-unlock,\nhtml[data-theme=\"dark\"] .pq-sk-desc-rel.is-unlock,\nbody.dark .pq-sk-desc-rel.is-unlock {\n  color: #38bdf8;\n}\n\n/* === pet-supply-enhancer.css === */\n/* Place the quick supply card in the empty top-right slot of playpq's Pet grid (MC) without mutating React order */\n.pq-pet-grid > .xp-group:not([data-pq-pet]):first-child {\n  order: 1;\n}\n\n.pq-pet-grid > .pq-pet-supply-card {\n  order: 2;\n}\n\n.pq-pet-grid > .xp-group:not([data-pq-pet]):not(:first-child) {\n  order: 3;\n}\n\n.pq-pet-body {\n  clear: both;\n  display: flex;\n  flex-direction: column;\n  gap: 7px;\n  font-size: 12px;\n}\n\n.pq-pet-muted {\n  margin: 0;\n  color: var(--text-dim, #64748b);\n  font-size: 11.5px;\n}\n\n.pq-pet-row {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-lbl {\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n  white-space: nowrap;\n}\n\n.pq-pet-select {\n  flex: 1;\n  min-width: 0;\n  font-size: 12px;\n}\n\n.pq-pet-food-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 6px 8px;\n  border-radius: 4px;\n  border: 1px solid var(--edge-mid, rgba(148, 163, 184, 0.35));\n  background: var(--face-2, rgba(148, 163, 184, 0.08));\n}\n\n.pq-pet-food-icon {\n  width: 24px;\n  height: 24px;\n  flex-shrink: 0;\n  image-rendering: pixelated;\n  object-fit: contain;\n}\n\n.pq-pet-food-info {\n  min-width: 0;\n  flex: 1;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.pq-pet-food-name {\n  font-size: 12.5px;\n  font-weight: 700;\n}\n\n.pq-pet-id {\n  font-size: 10.5px;\n  font-weight: 500;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-food-meta {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-size: 11px;\n  color: var(--text-dim, #64748b);\n}\n\n.pq-pet-bag {\n  font-weight: 600;\n  color: inherit;\n}\n\n.pq-pet-bag.is-empty {\n  color: var(--danger, #dc2626);\n  font-weight: 700;\n}\n\n.pq-pet-status-pill {\n  padding: 0 6px;\n  border-radius: 999px;\n  font-size: 10.5px;\n  font-weight: 700;\n}\n\n.pq-pet-status-pill.is-on {\n  background: rgba(34, 197, 94, 0.16);\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-status-pill.is-off {\n  background: rgba(245, 158, 11, 0.16);\n  color: #b45309;\n}\n\n.pq-pet-presets {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n}\n\n.pq-pet-preset-btn.is-active {\n  background: var(--tab-on, rgba(59, 130, 246, 0.2));\n  border-color: var(--select, #3b82f6);\n  font-weight: 700;\n}\n\n.pq-pet-checks {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.pq-pet-check {\n  display: flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.pq-pet-check.is-disabled {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n\n.pq-pet-nums {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 5px;\n  font-size: 12px;\n}\n\n.pq-pet-num-input {\n  width: 64px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n}\n\n.pq-pet-warn {\n  padding: 5px 7px;\n  border-radius: 4px;\n  border: 1px solid rgba(245, 158, 11, 0.45);\n  background: rgba(245, 158, 11, 0.12);\n  color: #b45309;\n  font-size: 11px;\n  font-weight: 600;\n}\n\n.pq-pet-actions {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.pq-pet-save-btn {\n  font-weight: 700;\n  color: var(--select, #2563eb);\n}\n\n.pq-pet-remove-btn {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice {\n  font-size: 11.5px;\n  font-weight: 600;\n  line-height: 1.35;\n}\n\n.pq-pet-notice.is-ok {\n  color: var(--ok, #16a34a);\n}\n\n.pq-pet-notice.is-error {\n  color: var(--danger, #dc2626);\n}\n\n.pq-pet-notice.is-busy {\n  color: var(--select, #2563eb);\n}\n\n@media (prefers-color-scheme: dark) {\n  .pq-pet-status-pill.is-off,\n  .pq-pet-warn {\n    color: #fbbf24;\n  }\n}\n\nhtml.night .pq-pet-status-pill.is-off,\nhtml.night .pq-pet-warn,\nhtml[data-theme=\"dark\"] .pq-pet-status-pill.is-off,\nhtml[data-theme=\"dark\"] .pq-pet-warn,\nbody.dark .pq-pet-status-pill.is-off,\nbody.dark .pq-pet-warn {\n  color: #fbbf24;\n}";
       (document.head || document.documentElement).appendChild(style);
     }
 
     // Isolated sandbox scope so we never clobber window.chrome or page globals
     const CATALOG_CACHE_KEY = "pq_tm_catalog_cache_v1";
-    const CATALOG_SCHEMA_VERSION = 8;
+    const CATALOG_SCHEMA_VERSION = 1617; // [MGB] 16 → 1617：讓舊的遮罩名稱快取失效
     const CATALOG_CHECK_TTL_MS = 10 * 60 * 1000;
     const TRACKED_PATH_RE = /^(?:client\/(?:item|monster|skill|map)\/|client\/backdrop\/map\/|avatar\/manifest\.json)/;
 
@@ -7784,7 +7793,15 @@
           const entry = records.get(wk);
           if (!entry || typeof entry !== "object") continue;
           const group = String(entry.group || wk.slice(6));
-          const meta = watchManifest && typeof watchManifest === "object" ? watchManifest[group] : null;
+          // [MGB] 遊戲更新後每組資源包同時接受新舊兩版 manifest：依 digest / 檔案大小挑對應的索引位置
+      let meta = null;
+      const allMetas = watchManifest && Array.isArray(watchManifest.__all) ? watchManifest.__all : [];
+      if (entry.digest) meta = allMetas.find((m) => m && m.digest === entry.digest) || null;
+      if (!meta) {
+        const blobSize = entry.archive instanceof Blob ? entry.archive.size : (entry.bytes ? (entry.bytes.byteLength || entry.bytes.size || 0) : 0);
+        if (blobSize) meta = allMetas.find((m) => m && m.size === blobSize) || null;
+      }
+      if (!meta) meta = watchManifest && typeof watchManifest === "object" ? watchManifest[group] : null;
           const blob = entry.archive instanceof Blob
             ? entry.archive
             : (entry.bytes ? new Blob([entry.bytes]) : null);
@@ -7914,6 +7931,12 @@
           skillDetails: built.skillDetails,
           petCatalog: built.petCatalog,
         };
+        // [MGB] 另外備一份「不遮罩」的職業/技能名稱：資源包偵測失準時，用畫面上的真實名稱比對
+        try {
+          const rawBuilt = CC.buildAllCatalogs(parsedPack, { statuses: {}, buffs: {} }, { has: () => true }, [], [], null, universalShopItemIds);
+          subset.skillTreesRaw = rawBuilt.skillTrees;
+          subset.skillLabelsRaw = rawBuilt.skillLabels;
+        } catch {}
         writeSavedCache({
           schemaVersion: CATALOG_SCHEMA_VERSION,
           assetKey,
@@ -8351,7 +8374,8 @@
     const arrows = readKey("arrows", []);
     const refine = packSrc ? readKey("refine", {}) : {};
     const refineServices = readKey("refineServices", {});
-    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices };
+    const cardAffix = readKey("cardAffix", {});
+    return { items, monsters, maps, jobs, skills, shops, homunculi, pets, produce, arrows, refine, refineServices, cardAffix };
   }
 
   function parseWatchManifestFromIndex(indexSrc) {
@@ -8363,7 +8387,14 @@
     if (atlasIdx < 0 || atlasIdx > marker) return {};
     try {
       const parsed = parseJsLiteral(indexSrc, atlasIdx).value;
-      return parsed && typeof parsed === "object" ? parsed : {};
+      const out = parsed && typeof parsed === "object" ? parsed : {};
+      // [MGB] 收集 index 內所有資源包 manifest（含舊版），供 digest 比對
+      const all = [];
+      const re = /\{size:(\d+),offset:(\d+),length:(\d+),count:(\d+),digest:[`"']([0-9a-f]{64})[`"']\}/g;
+      let m;
+      while ((m = re.exec(indexSrc))) all.push({ size: +m[1], offset: +m[2], length: +m[3], count: +m[4], digest: m[5] });
+      out.__all = all;
+      return out;
     } catch {
       return {};
     }
@@ -8403,19 +8434,13 @@
   }
 
   function extractAssetFilenamesFromIndex(indexHtml, indexSrc) {
-    const indexMatch = typeof indexHtml === "string"
-      ? indexHtml.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/)
-      : null;
+    const htmlStr = typeof indexHtml === "string" ? indexHtml : "";
+    const idxStr = typeof indexSrc === "string" ? indexSrc : "";
+    const indexMatch = htmlStr.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/);
     const indexFile = indexMatch ? indexMatch[1] : "";
-    const packMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/pack-[A-Za-z0-9_-]+\.js/)
-      : null;
-    const petMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/pet-[A-Za-z0-9_-]+\.js/)
-      : null;
-    const gameplayMatch = typeof indexSrc === "string"
-      ? indexSrc.match(/gameplay-[A-Za-z0-9_-]+\.js/)
-      : null;
+    const packMatch = idxStr.match(/pack-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/pack-[A-Za-z0-9_-]+\.js/);
+    const petMatch = idxStr.match(/pet-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/pet-[A-Za-z0-9_-]+\.js/);
+    const gameplayMatch = idxStr.match(/gameplay-[A-Za-z0-9_-]+\.js/) || htmlStr.match(/gameplay-[A-Za-z0-9_-]+\.js/);
     return {
       indexFile,
       packFile: packMatch ? packMatch[0] : "",
@@ -8424,12 +8449,22 @@
     };
   }
 
+  // Mirrors playpq.com src/client/assets.ts ticketFallback (SLOT_TICKET_ID 900045 -> GYM_PASS_ID 900016)
+  const ITEM_ASSET_FALLBACKS = new Map([
+    ["client/item/900045.png", "client/item/900016.png"],
+  ]);
+
   /**
    * Mirrors playpq.com's exact resource-pack name unlocking logic.
    * When `unlockedPaths` has no matching asset, names resolve to `#XXXXXXX` hash codes.
    */
   function createNameResolver(pack, unlockedPaths) {
-    const has = path => Boolean(unlockedPaths && typeof unlockedPaths.has === "function" && unlockedPaths.has(path));
+    const has = path => {
+      if (!unlockedPaths || typeof unlockedPaths.has !== "function") return false;
+      if (unlockedPaths.has(path)) return true;
+      const fb = ITEM_ASSET_FALLBACKS.get(path);
+      return fb ? unlockedPaths.has(fb) : false;
+    };
     const itemMask = new Map();
     const monsterMask = new Map();
     const skillMask = new Map();
@@ -8470,9 +8505,13 @@
     if (canClearExempt(monsters, monsterMask, EXEMPT_MONSTERS)) monsterMask.clear();
 
     const hideRegions = mapMask.size > 0;
-    const hideStatuses = skillMask.size > 0;
+    const unlockedSkillCount = skills.length - skillMask.size;
+    const unlockedMonsterCount = monsters.length - monsterMask.size;
+    // Only hide generic statuses/buffs/homunculi when the base skill/monster pack itself is absent,
+    // so adding a new supplemental pack (e.g. expanded jobs) does not re-mask all existing statuses!
+    const hideStatuses = skills.length > 0 ? unlockedSkillCount <= 0 : true;
     const hideJobs = !has("avatar/manifest.json");
-    const hideHomuns = hideStatuses || monsterMask.size > 0;
+    const hideHomuns = hideStatuses || (monsters.length > 0 ? unlockedMonsterCount <= 0 : true);
 
     return {
       itemName(it) {
@@ -8560,6 +8599,7 @@
     const arrows = Array.isArray(pack.arrows) ? pack.arrows : [];
     const refine = pack.refine && typeof pack.refine === "object" ? pack.refine : {};
     const refineServices = pack.refineServices && typeof pack.refineServices === "object" ? pack.refineServices : {};
+    const cardAffix = pack.cardAffix && typeof pack.cardAffix === "object" ? pack.cardAffix : {};
 
     const itemById = new Map(items.map(it => [it.id, it]));
     const mobById = new Map(monsters.map(m => [m.id, m]));
@@ -8743,6 +8783,20 @@
       if (it.noTrade) itemDet.noTrade = 1;
       if (it.refineable) itemDet.refineable = 1;
       if (it.useLevel) itemDet.useLv = Number(it.useLevel);
+      if (it.unidentifiedName) itemDet.unid = String(it.unidentifiedName);
+      if (it.weaponType) itemDet.wType = String(it.weaponType);
+      if (it.twoHanded) itemDet.twoHand = 1;
+      const af = cardAffix[idStr] || it.affix;
+      if (af && typeof af === "object" && af.text) {
+        itemDet.affix = [String(af.text), af.postfix ? 1 : 0];
+      }
+      if (it.category === "consumable" && it.effect && typeof it.effect === "object" && Object.keys(it.effect).length) {
+        itemDet.usable = 1;
+        if (((Array.isArray(it.effect.box?.items) && it.effect.box.items.length) || it.effect.bundle) && !it.effect.broadcast) {
+          itemDet.box = 1;
+        }
+        if (it.effect.broadcast) itemDet.bcast = 1;
+      }
       if (Object.keys(itemDet).length) itemDetails[idStr] = itemDet;
 
       const w = Number(it.weight) || 0;
@@ -9012,6 +9066,9 @@
         const target = itemById.get(Number(it.effect.bundle.itemId));
         if (target && target.category === "ammo") {
           quiverArrowsSet.add(Number(target.id));
+          const tKey = String(target.id);
+          if (!itemDetails[tKey]) itemDetails[tKey] = {};
+          itemDetails[tKey].quiver = Number(it.id);
         }
       }
     }
@@ -9281,7 +9338,7 @@
     { id: "basic.party", label: "組隊協助與輔助", keys: ["partyAssist", "partyAssistSkipEscape", "partyAssistNames", "partySupport"] },
     { id: "basic.stop", label: "復掛／停止條件", keys: ["autoResumeAfterDeath", "deathLimit", "stopOnOverweight", "stopOnNoIncome", "stopAtLv"] },
     { id: "map.lock", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.monsters", label: "選怪／怪控／覆寫", keys: ["targets", "monsterRules", "lureCount", "mapOverrides"] },
     { id: "recovery.potions", label: "藥水與解異常", keys: ["hpPotion", "spPotion", "buffPotion", "cureItems"] },
     { id: "recovery.sit", label: "坐下與回復順序", keys: ["sit", "recovery"] },
@@ -9301,7 +9358,7 @@
 
   const CLEAR_SECTIONS = [
     { id: "map.lock", tab: "map", label: "固定掛機地圖", keys: ["lockMap"] },
-    { id: "map.rotation", tab: "map", label: "官方地圖輪替", keys: ["mapRotation"] },
+    { id: "map.rotation", tab: "map", label: "地圖輪替", keys: ["mapRotation"] },
     { id: "map.targets", tab: "map", label: "選怪／白黑名單", keys: ["targets", "lureCount"] },
     { id: "map.monsterRules", tab: "map", label: "全域怪物控制", keys: ["monsterRules"] },
     { id: "map.overrides", tab: "map", label: "單一地圖覆寫", keys: ["mapOverrides"] },
@@ -9780,6 +9837,9 @@
     ["acolyte", null], ["priest", "high_priest"], ["monk", "champion"],
     ["merchant", null], ["blacksmith", "whitesmith"], ["alchemist", "creator"],
     ["thief", null], ["assassin", "assassin_cross"], ["rogue", "stalker"],
+    ["supernovice", null],
+    ["taekwon", null], ["star_gladiator", null], ["soul_linker", null],
+    ["gunslinger", null], ["ninja", null],
   ];
 
   function formatJobFamilyLabel(jobId, jobLabels = null) {
@@ -10335,8 +10395,6 @@
 
   function recommendSyncMode(snapshot) {
     const profiles = Array.isArray(snapshot?.profiles) ? snapshot.profiles : [];
-    const numeric = listNumericProfiles(profiles);
-    if (numeric.length >= 2) return "numeric";
     if (snapshot?.activeProfile && profiles.some((p) => p && p.name === snapshot.activeProfile)) {
       return "active";
     }
@@ -10357,6 +10415,15 @@
       return profiles.filter((p) => p && set.has(p.name));
     }
     return [];
+  }
+
+  function profileDraftCommand(snapshot, name, base, draft) {
+    const profile = snapshot?.profiles?.find(p => p.name === name);
+    if (!isPlainObject(profile?.config)) throw new Error("找不到配置內容，請重新讀取");
+    const config = mergeConfigChanges(base, draft, profile.config);
+    // Automatic profile switching is shared by the character, outside individual profiles.
+    delete config.profileSwitch;
+    return { type: "profileSave", name, config };
   }
 
   function buildSaveCommands(snapshot, baseConfig, editedConfig, options = {}) {
@@ -10596,6 +10663,28 @@
     return next;
   }
 
+  function namedProfilePlan(entry, merge) {
+    const name = entry.profileName;
+    const profile = entry.snapshot.profiles?.find(p => p?.name === name);
+    const result = { charId: String(entry.charId ?? entry.id ?? ""), charName: entry.charName || entry.name || "",
+      commands: [], syncedProfiles: [], skippedReason: "" };
+    if (!name || !isPlainObject(profile?.config)) {
+      result.skippedReason = name ? "找不到配置「" + name + "」" : "未選擇配置";
+      return result;
+    }
+    const config = merge(profile.config);
+    delete config.profileSwitch;
+    const original = clone(profile.config);
+    delete original.profileSwitch;
+    if (deepEqual(config, original)) {
+      result.skippedReason = "配置「" + name + "」無變更";
+      return result;
+    }
+    result.commands.push({ type: "profileSave", name, config });
+    result.syncedProfiles.push(name);
+    return result;
+  }
+
   function buildDeltaBatchSyncPlan(baseConfig, editedConfig, targetEntries, syncMode = "live") {
     const diff = diffConfigPaths(baseConfig, editedConfig);
     return (Array.isArray(targetEntries) ? targetEntries : []).map((entry) => {
@@ -10608,6 +10697,7 @@
       if (diff.dirtyCount === 0) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "目前沒有可同步的變更" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeConfigDelta(baseConfig, editedConfig, config));
       const nextLive = mergeConfigDelta(baseConfig, editedConfig, snap.config);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
@@ -10658,8 +10748,65 @@
     };
   }
 
+  function followerMemory(snapshot, account, charId, charName) {
+    const segments = [];
+    if (!readChain(snapshot, segments)) return null;
+    return validateSyncClipboard({
+      mode: "follower", segments, savedAt: Date.now(),
+      sourceAccountId: account?.id, sourceAccountName: account?.name,
+      sourceCharId: charId, sourceCharName: charName,
+    });
+  }
+
+  function followerPlan(clip, entry) {
+    const { charId, charName, snapshot } = entry;
+    const skip = skippedReason => ({ charId, charName, commands: [], skippedReason });
+    if (String(charId) === clip.sourceCharId && (!entry.accountId || !clip.sourceAccountId ||
+        String(entry.accountId) === clip.sourceAccountId)) return skip("略過來源隊長");
+    if (!isPlainObject(snapshot?.config) || !Array.isArray(snapshot.profiles)) return skip("無法讀取角色配置");
+    const profiles = snapshot.profiles;
+    const names = clip.segments.map(s => s.name);
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) return skip("配置格位不足");
+    const commands = [];
+    const overwritten = [];
+    for (const [i, { name, ids }] of clip.segments.entries()) {
+      const existing = profiles.find(p => p.name === name);
+      if (existing && !isPlainObject(existing.config)) return skip("無法讀取配置 " + name);
+      if (existing) overwritten.push(name);
+      const config = clone(existing ? existing.config : snapshot.config);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) return skip(name + " 沒有交接巨集空位");
+      const next = clip.segments[(i + 1) % names.length];
+      const maps = next.ids.filter(id => !ids.includes(id));
+      config.lockMap = ids[0];
+      config.mapRotation = { enabled: false, maps: [] };
+      config.macros = [{
+        name: ("輪替交接_" + next.name + "_" + next.ids[0]).slice(0, 40),
+        cooldownSec: 5, cond: { maps }, steps: [{ do: "profile", name: next.name }],
+      }, ...macros];
+      commands.push({ type: "profileSave", name, config });
+    }
+    commands.push({ type: "profileApply", name: names[0] });
+    return { charId, charName, commands, overwritten };
+  }
+
   function validateSyncClipboard(raw) {
     if (!isPlainObject(raw)) return null;
+    if (raw.mode === "follower") {
+      const parts = raw.segments;
+      if (!raw.sourceCharId || !Array.isArray(parts) || parts.length < 2 || parts.length > 10) return null;
+      if (!parts.every((s, i) => s?.name === String(i + 1).padStart(2, "0") &&
+        Array.isArray(s.ids) && s.ids.length > 0 && s.ids.length <= 11 &&
+        s.ids.every(id => typeof id === "string" && id.trim()) && new Set(s.ids).size === s.ids.length)) return null;
+      if (parts.some((s, i) => s.ids.includes(parts[(i + 1) % parts.length].ids[0]))) return null;
+      return {
+        version: 1, mode: "follower", savedAt: Number(raw.savedAt) || 0,
+        sourceAccountId: String(raw.sourceAccountId || ""), sourceAccountName: String(raw.sourceAccountName || ""),
+        sourceCharId: String(raw.sourceCharId), sourceCharName: String(raw.sourceCharName || ""),
+        label: "隊員巡迴（" + parts.reduce((n, s) => n + s.ids.length, 0) + " 站／" + parts.length + " 份）",
+        segments: parts.map(s => ({ name: s.name, ids: [...s.ids] })),
+      };
+    }
     if (raw.mode === "delta") {
       if (!isPlainObject(raw.baseConfig) || !isPlainObject(raw.editedConfig)) return null;
       return {
@@ -10706,6 +10853,7 @@
         skippedReason: "記憶內容無效",
       }));
     }
+    if (clip.mode === "follower") return targetEntries.map(entry => followerPlan(clip, entry));
     if (clip.mode === "delta") {
       return buildDeltaBatchSyncPlan(clip.baseConfig, clip.editedConfig, targetEntries, syncMode);
     }
@@ -10839,6 +10987,7 @@
       if (!cleanSections.length) {
         return { charId, charName, commands: [], syncedProfiles: [], skippedReason: "未勾選任何同步區塊" };
       }
+      if (syncMode === "named") return namedProfilePlan(entry, config => mergeSectionKeys(config, sourceConfig, cleanSections));
       const nextLive = mergeSectionKeys(snap.config, sourceConfig, cleanSections);
       const commands = [{ type: "updateConfig", config: nextLive }];
       const targets = resolveTargetProfiles(snap, syncMode);
@@ -11569,10 +11718,164 @@
     return cfg.mapRotation;
   }
 
+  function needsChain(cfg) {
+    const maps = cfg?.mapRotation?.maps || [];
+    return maps.length > 12 || new Set(maps.map(s => s.mapId)).size < maps.length;
+  }
+
+  function appendMacroCopy(macros, source) {
+    if (!Array.isArray(macros) || macros.length >= 10) throw new Error("已達 10 條巨集上限");
+    if (!isPlainObject(source) || !Array.isArray(source.steps)) throw new Error("請先複製一條巨集");
+    const copy = clone(source);
+    const names = new Set(macros.map(m => m.name));
+    const original = String(copy.name || "巨集").trim() || "巨集";
+    copy.name = original.slice(0, 40);
+    for (let n = 1; names.has(copy.name); n++) {
+      const prefix = n === 1 ? "副本・" : "副本" + n + "・";
+      copy.name = prefix + original.slice(0, 40 - prefix.length);
+    }
+    macros.push(copy);
+    return copy;
+  }
+
+  function isHandoff(m) {
+    return m?.name?.startsWith("輪替交接_") && m.steps?.[0]?.do === "profile";
+  }
+
+  function rotationPartySize(data, charId) {
+    if (data?.party === null) return 1;
+    const party = data?.party;
+    if (!Array.isArray(party?.members) || !party.members.length || party.leaderId == null ||
+        party.members.some(m => m?.id == null)) throw new Error(data?.error?.message || (typeof data?.error === "string" && data.error) || "無法確認隊伍名單");
+    if (String(party.leaderId) !== String(charId)) throw new Error("目前角色不是隊長，請切換到隊長產生巡迴");
+    const size = new Set([String(charId), ...party.members.map(m => String(m.id))]).size;
+    if (size > 12) throw new Error("隊伍人數超過 12 人");
+    return size;
+  }
+
+  function leaderHandoff(name, mapId, partySize) {
+    return {
+      name: ("輪替交接_" + name + "_" + mapId).slice(0, 40),
+      cooldownSec: 5, cond: { maps: [mapId], ...(partySize > 1 ? { partyAtLeast: partySize - 1 } : {}) },
+      steps: [{ do: "profile", name }],
+    };
+  }
+
+  function rotationPlan(cfg, profiles = [], partySize = 1) {
+    if (!Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("隊伍人數須為 1～12 人");
+    const stops = cfg.mapRotation.maps;
+    const n = stops.length;
+    if (!cfg.mapRotation.enabled) throw new Error("多配置巡迴請先啟用輪替。");
+    if (n > 110) throw new Error("巡迴最多 110 站。");
+    const macros = (cfg.macros || []).filter(m => !isHandoff(m));
+    if (macros.length >= 10) throw new Error("請保留 1 格巨集用於輪替交接。");
+    const groups = [];
+    for (let start = 0; start < n;) {
+      const seen = new Set();
+      let end = start;
+      // The next profile starts on the final (shared) map of this one.
+      while (end < n && end - start < 11) {
+        seen.add(stops[end].mapId);
+        if (seen.has(stops[(end + 1) % n].mapId)) break;
+        end++;
+      }
+      if (end === start) throw new Error("相鄰站點不可同圖（含末站回到首站）。");
+      groups.push(stops.slice(start, end));
+      start = end;
+    }
+    const names = groups.map((_, i) => String(i + 1).padStart(2, "0"));
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10)
+      throw new Error("巡迴需要 " + groups.length + " 份配置，超過 10 格上限，請縮短路線或騰出格位。");
+    const commands = groups.map((group, i) => {
+      const next = (i + 1) % groups.length;
+      const hand = groups[next][0];
+      const config = clone(cfg);
+      // Each numbered profile owns its map rules, including an intentionally empty list.
+      const saved = profiles.find(p => p.name === names[i])?.config;
+      if (saved) {
+        if (Array.isArray(saved.mapOverrides)) config.mapOverrides = clone(saved.mapOverrides);
+        else delete config.mapOverrides;
+      }
+      config.lockMap = group[0].mapId;
+      config.mapRotation.maps = clone([...group, { ...hand, minutes: Math.max(5, hand.minutes || 10) }]);
+      config.macros = [leaderHandoff(names[next], hand.mapId, partySize), ...clone(macros)];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: names[0] });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
+  }
+
+  function readChain(snapshot, segments = []) {
+    const profiles = snapshot?.profiles || [];
+    const stops = [];
+    let name = "01";
+    const visited = new Set();
+    while (!visited.has(name)) {
+      visited.add(name);
+      const cfg = profiles.find(p => p.name === name)?.config;
+      const maps = cfg?.mapRotation?.maps;
+      const macro = cfg?.macros?.find(isHandoff);
+      if (!macro || !maps || maps.length < 2 || !macro.cond?.maps?.includes(maps.at(-1).mapId)) return null;
+      segments.push({ name, ids: maps.slice(0, -1).map(s => s.mapId) });
+      stops.push(...maps.slice(0, -1));
+      name = macro.steps[0].name;
+      if (profiles.find(p => p.name === name)?.config?.mapRotation?.maps?.[0]?.mapId !== maps.at(-1).mapId) return null;
+    }
+    return name === "01" && visited.has(snapshot.activeProfile) && visited.size > 1 ? clone(stops) : null;
+  }
+
+  function copyLeaderRoute(snapshot, sourceName) {
+    const segments = [];
+    const full = readChain(snapshot, segments);
+    const live = snapshot.config;
+    if (!full && live?.macros?.some(isHandoff)) throw new Error("無法還原完整路線，請確認來源是隊長且各段配置完整。");
+    const rotations = full ? segments.map((part, i) => {
+      if (part.name !== String(i + 1).padStart(2, "0")) throw new Error("僅支援從 01 依序串接的巡迴。");
+      return snapshot.profiles.find(p => p.name === part.name).config.mapRotation;
+    }) : [live?.mapRotation];
+    if (rotations.some(r => !r?.enabled || !r.maps?.length || r.maps.length > 12))
+      throw new Error("來源沒有啟用中的地圖輪替。");
+    return { sourceName, rotations: clone(rotations), count: full ? full.length : rotations[0].maps.length };
+  }
+
+  function leaderTransferPlan(memory, snapshot, partySize) {
+    const rotations = memory.rotations;
+    if (!Array.isArray(rotations) || rotations.length < 2 || rotations.length > 10 ||
+        !Number.isInteger(partySize) || partySize < 1 || partySize > 12) throw new Error("輪替或隊伍資料不完整");
+    const names = rotations.map((_, i) => String(i + 1).padStart(2, "0"));
+    const profiles = snapshot.profiles;
+    if (new Set([...profiles.map(p => p.name), ...names]).size > 10) throw new Error("新隊長配置格位不足，最多 10 份。");
+    const commands = rotations.map((rotation, i) => {
+      const next = (i + 1) % names.length;
+      const maps = rotation.maps;
+      const hand = maps?.at(-1)?.mapId;
+      if (!rotation.enabled || !hand || maps.length < 2 || maps.length > 12 ||
+          hand !== rotations[next].maps?.[0]?.mapId) throw new Error("配置 " + names[i] + " 交接地圖不完整");
+      const existing = profiles.find(p => p.name === names[i]);
+      const base = existing ? existing.config : snapshot.config;
+      if (!isPlainObject(base)) throw new Error("無法讀取新隊長配置 " + names[i]);
+      const config = clone(base);
+      const macros = (config.macros || []).filter(m => !isHandoff(m));
+      if (macros.length >= 10) throw new Error("配置 " + names[i] + " 沒有交接巨集空位");
+      config.mapRotation = clone(rotation);
+      config.lockMap = maps[0].mapId;
+      config.macros = [leaderHandoff(names[next], hand, partySize), ...macros];
+      return { type: "profileSave", name: names[i], config };
+    });
+    commands.push({ type: "profileApply", name: "01" });
+    return { commands, names, overwritten: names.filter(name => profiles.some(p => p.name === name)) };
+  }
+
   function addRotationStop(cfg, mapId, minutes = 10) {
     const rot = ensureMapRotation(cfg);
+    if (rot.maps.length >= 12 || rot.maps.some(s => s.mapId === String(mapId).trim())) return rot;
+    return addGeneratorStop(cfg, mapId, minutes);
+  }
+
+  function addGeneratorStop(cfg, mapId, minutes = 10) {
+    const rot = ensureMapRotation(cfg);
     const id = String(mapId || "").trim();
-    if (!id || rot.maps.length >= 12) return rot;
+    if (!id || rot.maps.length >= 110) return rot;
     rot.maps.push({ mapId: id, minutes: clampInt(minutes, 1, 1440, 10) });
     return rot;
   }
@@ -12608,6 +12911,7 @@
     listNumericProfiles,
     recommendSyncMode,
     resolveTargetProfiles,
+    profileDraftCommand,
     buildSaveCommands,
     buildBatchSyncPlan,
     buildDeltaBatchSyncPlan,
@@ -12666,6 +12970,16 @@
     stashAllMapOverrides,
     ensureMapRotation,
     addRotationStop,
+    addGeneratorStop,
+    needsChain,
+    copyLeaderRoute,
+    leaderTransferPlan,
+    rotationPartySize,
+    rotationPlan,
+    readChain,
+    followerMemory,
+    appendMacroCopy,
+    isHandoff,
     cleanCondObject,
     statRaiseCost,
     parseStatCommandText,
@@ -13395,6 +13709,8 @@
 
   let skillTreesCache = null;
   let skillLabelsCache = null;
+  let skillTreesRawCache = null;
+  let skillLabelsRawCache = null;
   let skillDetailsCache = null;
   let catalogLoading = null;
   let liveSnapshot = null;
@@ -13463,9 +13779,11 @@
       try {
         const res = await chrome.runtime.sendMessage({
           type: "ro-vault:get-catalogs",
-          keys: ["skillTrees", "skillLabels", "skillDetails"],
+          keys: ["skillTrees", "skillLabels", "skillDetails", "skillTreesRaw", "skillLabelsRaw"],
         });
         if (res?.ok && res.catalogs) {
+          skillTreesRawCache = res.catalogs.skillTreesRaw && typeof res.catalogs.skillTreesRaw === "object" ? res.catalogs.skillTreesRaw : null;
+          skillLabelsRawCache = res.catalogs.skillLabelsRaw && typeof res.catalogs.skillLabelsRaw === "object" ? res.catalogs.skillLabelsRaw : null;
           if (res.catalogs.skillTrees && typeof res.catalogs.skillTrees === "object") {
             skillTreesCache = res.catalogs.skillTrees;
           }
@@ -13645,6 +13963,8 @@
       if (area === "local" && changes.pq_cat_meta_v1) {
         skillTreesCache = null;
         skillLabelsCache = null;
+        skillTreesRawCache = null;
+        skillLabelsRawCache = null;
         skillDetailsCache = null;
         skillIconChecked.clear();
         scheduleEnhance();
@@ -14975,21 +15295,8 @@
 
   let observer = null;
 
-  async function enhanceVisiblePanel() {
-    if (enhancing) return;
-    const panel = findSkillPanel();
-    if (!panel) {
-      hideTooltip();
-      return;
-    }
-
-    const ok = await ensureCatalogs();
-    if (!ok || !skillTreesCache) return;
-    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
-
-    const freshPanel = findSkillPanel();
-    if (!freshPanel) return;
-
+  function applyEnhanceSync(freshPanel) {
+    if (!freshPanel || !skillTreesCache) return false;
     const tabTexts = freshPanel.tablist
       ? [...freshPanel.tablist.querySelectorAll('button[role="tab"]')].map((b) => b.textContent || "")
       : [];
@@ -14999,13 +15306,27 @@
       .map((li) => extractRowInfo(li)?.skillName || "")
       .filter(Boolean);
 
-    const jobId = resolveJobIdFromDom(skillTreesCache, skillLabelsCache, {
+    const resolveOpts = {
       snapshotJobId: liveSnapshot?.character?.job || "",
       headingText,
       tabTexts,
       rowSkillNames,
-    });
-    if (!jobId) return;
+    };
+    let jobId = resolveJobIdFromDom(skillTreesCache, skillLabelsCache, resolveOpts);
+    if (!jobId && skillTreesRawCache && skillLabelsRawCache && skillTreesRawCache !== skillTreesCache) {
+      // [MGB] 遮罩名稱對不上畫面時，改用未遮罩名稱（畫面已顯示真實名稱代表資源包已安裝）
+      const rawId = resolveJobIdFromDom(skillTreesRawCache, skillLabelsRawCache, resolveOpts);
+      if (rawId) {
+        skillTreesCache = skillTreesRawCache;
+        skillLabelsCache = skillLabelsRawCache;
+        jobId = rawId;
+      }
+    }
+    if (!jobId) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     if (currentRealJobId && currentRealJobId !== jobId) {
       previewTargetJobId = null;
       simPreviewList = [];
@@ -15019,7 +15340,11 @@
     }
 
     const realGraph = buildJobSkillGraph(skillTreesCache, skillLabelsCache, jobId);
-    if (!realGraph) return;
+    if (!realGraph) {
+      freshPanel.section.classList.remove("pq-sk-hide-native");
+      if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+      return false;
+    }
     const isPreviewSim = viewMode === "columns" && Boolean(previewTargetJobId);
     const displayGraph = isPreviewSim
       ? (buildJobSkillGraph(skillTreesCache, skillLabelsCache, previewTargetJobId) || realGraph)
@@ -15049,19 +15374,71 @@
         if (boardWrap) boardWrap.hidden = true;
         enhanceNativeListView(freshPanel, realGraph, rowInfos);
       }
+      return true;
     } finally {
       if (observer) observer.takeRecords();
       enhancing = false;
     }
   }
 
-  function scheduleEnhance() {
+  function enhanceVisiblePanel(initialPanel = null) {
+    if (enhancing) return;
+    const panel = initialPanel || findSkillPanel();
+    if (!panel) {
+      hideTooltip();
+      return;
+    }
+
+    if (!liveSnapshot?.character?.skills) void ensureFallbackSnapshot();
+
+    // Fast synchronous path: when catalogs are already warm, swap DOM in the
+    // same MutationObserver microtask BEFORE the browser paints the native UI.
+    if (skillTreesCache && skillLabelsCache && skillDetailsCache) {
+      applyEnhanceSync(panel);
+      return;
+    }
+
+    // Catalogs still loading on first visit: pre-hide native list in columns mode
+    // before paint so old UI never flashes, then restore if catalog load fails.
+    const preHide = viewMode === "columns";
+    if (preHide) {
+      enhancing = true;
+      try {
+        panel.section.classList.add("pq-sk-panel", "pq-sk-hide-native");
+        if (panel.tablist) panel.tablist.classList.add("pq-sk-hidden-tablist");
+      } finally {
+        if (observer) observer.takeRecords();
+        enhancing = false;
+      }
+    }
+
+    void ensureCatalogs().then((ok) => {
+      const freshPanel = findSkillPanel();
+      if (!freshPanel) return;
+      if (!ok || !skillTreesCache) {
+        freshPanel.section.classList.remove("pq-sk-hide-native");
+        if (freshPanel.tablist) freshPanel.tablist.classList.remove("pq-sk-hidden-tablist");
+        return;
+      }
+      if (!enhancing && !allocating) applyEnhanceSync(freshPanel);
+    });
+  }
+
+  function scheduleEnhance(immediate = false) {
     if (enhancing || allocating) return;
+    if (immediate) {
+      if (scheduleTimer) {
+        window.clearTimeout(scheduleTimer);
+        scheduleTimer = 0;
+      }
+      enhanceVisiblePanel();
+      return;
+    }
     if (scheduleTimer) return;
     scheduleTimer = window.setTimeout(() => {
       scheduleTimer = 0;
-      void enhanceVisiblePanel();
-    }, 30);
+      enhanceVisiblePanel();
+    }, 16);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -15069,13 +15446,15 @@
       hideTooltip();
       if (pinnedSkillIds.size > 0) {
         pinnedSkillIds.clear();
-        scheduleEnhance();
+        scheduleEnhance(true);
       }
     }
   });
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("resize", hideTooltip);
 
+  // MutationObserver batches React's DOM commits before paint — apply synchronously
+  // whenever the skill panel mounts or updates so native rows never flash for a frame.
   observer = new MutationObserver((mutations) => {
     if (enhancing || allocating) return;
     const panel = findSkillPanel();
@@ -15084,7 +15463,7 @@
       ? panel.section.querySelector(':scope > .pq-sk-board-wrap[data-pq-sk="board"]')
       : panel.section.querySelector(':scope > .pq-sk-toolbar[data-pq-sk="toolbar"]');
     if (!mounted) {
-      scheduleEnhance();
+      enhanceVisiblePanel(panel);
       return;
     }
     for (const m of mutations) {
@@ -15097,7 +15476,7 @@
       }
       // Ignore unrelated page mutations (combat logs, HP bars, chat) outside the skill container!
       if (panel.container && panel.container.contains(t)) {
-        scheduleEnhance();
+        enhanceVisiblePanel(panel);
         return;
       }
     }
@@ -15109,8 +15488,10 @@
     characterData: false,
   });
 
+  // Preload skill tree catalogs immediately at page startup so entering 「職業」 is 100% synchronous & zero-flash.
+  void ensureCatalogs();
   if (findSkillPanel()) {
-    scheduleEnhance();
+    enhanceVisiblePanel();
   }
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
@@ -21153,10 +21534,10 @@
   //   不要和 Stay／Userscripts 裡另外裝的同一支一起開（會變成兩份一起動作）
   function runLite() {
 // [原始腳本標頭]
-// 原始 @name         P文字冒險Q 火狐省資源模式
+// 原始 @name         P文字冒險Q 省資源模式
 // 原始 @namespace    pq-firefox-lite
-// 原始 @version      1.0.0
-// 原始 @description  給 Firefox（Violentmonkey／Tampermonkey）玩 P文字冒險Q 用：遊戲開始前先把遊戲自己的顯示設定改成省資源（關下雪、3D 特效、背景音樂音效，戰鬥訊息只留 100 行、文字直接顯示），再關掉畫面動畫，減少記憶體和卡頓。右側「⚡」按鈕可以逐項開關。只改這台電腦瀏覽器裡的顯示設定，不送任何指令、不讀 cookie。
+// 原始 @version      1.0.5
+// 原始 @description  P文字冒險Q 極簡瀏覽器（多開不卡）和 Firefox（Violentmonkey／Tampermonkey）都能用：遊戲開始前先把遊戲自己的顯示設定改成省資源（關下雪、3D 特效、背景音樂音效，戰鬥訊息只留 100 行、文字直接顯示），再關掉畫面動畫，減少記憶體和卡頓。右側「⚡」按鈕可以逐項開關。只改這台電腦瀏覽器裡的顯示設定，不送任何指令、不讀 cookie。
 // 原始 @author       墨嶽
 // 原始 @match        https://playpq.com/*
 // 原始 @run-at       document-start
@@ -21166,6 +21547,38 @@
 
 (() => {
   'use strict';
+  // ── 按鈕大小（使用者要求「可以自由調整大小」）：滑鼠移到按鈕上，按住 Ctrl 滾動滾輪放大／縮小（60%～200%），每顆各自記住 ──
+  // 靠畫面右半邊的按鈕往左長、左半邊的往右長（貼邊的照樣貼邊）；after：大小改了之後讓腳本存位置、重新檢查重疊
+  function pqSizable(b, key, after) {
+    let s = 1;
+    try { s = Number(localStorage.getItem(key)) || 1; } catch (e) { s = 1; }
+    let tip = null, tipTimer = 0;
+    const refresh = () => {
+      s = Math.min(2, Math.max(0.6, Math.round(s * 10) / 10));
+      b.style.transformOrigin = b.offsetLeft + b.offsetWidth / 2 > window.innerWidth / 2 ? 'top right' : 'top left';
+      b.style.transform = s === 1 ? '' : 'scale(' + s + ')';
+      const r = b.getBoundingClientRect();   // 放大後超出畫面下緣就往上移
+      if (r.height && r.bottom > window.innerHeight) b.style.top = Math.max(0, (parseFloat(b.style.top) || 0) - (r.bottom - window.innerHeight)) + 'px';
+    };
+    b.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();   // 不要讓整個網頁跟著縮放
+      s += e.deltaY < 0 ? 0.1 : -0.1;
+      refresh();
+      try { if (s === 1) localStorage.removeItem(key); else localStorage.setItem(key, String(s)); } catch (e2) { /* 存不了就只在這次有效 */ }
+      if (!tip) { tip = document.createElement('div'); tip.style.cssText = 'position:fixed;z-index:2147483647;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.8);color:#fff;font:12px sans-serif;pointer-events:none'; }
+      const r = b.getBoundingClientRect();
+      tip.textContent = Math.round(s * 100) + '%';
+      tip.style.left = Math.max(0, Math.min(window.innerWidth - 50, r.left)) + 'px'; tip.style.top = Math.max(0, r.top - 22) + 'px';
+      document.body.append(tip);
+      clearTimeout(tipTimer); tipTimer = setTimeout(() => tip && tip.remove(), 900);
+      if (after) after();
+    }, { passive: false });
+    refresh();
+    return { refresh };
+  }
+  // 畫面上的左邊位置（放大後和實際設定的 left 不一樣）換成要設定的 left
+  function pqLeftFor(b, visualLeft) { return Math.round(visualLeft + (b.offsetLeft - b.getBoundingClientRect().left)); }
   const SITE = 'playpq.com';
   if (location.hostname !== SITE) return;
 
@@ -21208,7 +21621,32 @@
     if (changed) { try { localStorage.setItem(GAME_KEY, JSON.stringify(cur)); } catch (e) { /* 存不了就算了 */ } }
     return changed;
   }
+  // 1.0.4：取消打勾＝恢復遊戲原本的樣子。遊戲設定裡還是這支腳本改過的值，就把那個欄位拿掉，讓遊戲用它自己的預設
+  // （原本取消打勾不會改回去：例如「不顯示人物形象圖」取消後人物圖還是出不來，連關掉腳本都一樣）
+  function restoreGame() {
+    let cur = {};
+    try { cur = JSON.parse(localStorage.getItem(GAME_KEY) || '{}') || {}; } catch (e) { return false; }
+    if (typeof cur !== 'object' || Array.isArray(cur)) return false;
+    let changed = false;
+    for (const o of OPTIONS) {
+      if (!o.patch || prefs[o.id]) continue;
+      for (const [k, v] of Object.entries(o.patch)) if (cur[k] === v) { delete cur[k]; changed = true; }
+    }
+    if (changed) { try { localStorage.setItem(GAME_KEY, JSON.stringify(cur)); } catch (e) { /* 存不了就算了 */ } }
+    return changed;
+  }
   patchGame();
+  // 1.0.4 一次性修正：舊版取消「不顯示人物形象圖／觀看不顯示寵物」後遊戲設定沒改回去，更新後第一次開啟時改回遊戲預設（只做一次）
+  try {
+    if (!localStorage.getItem(PREF_KEY + '-fix104')) {
+      localStorage.setItem(PREF_KEY + '-fix104', '1');
+      const cur = JSON.parse(localStorage.getItem(GAME_KEY) || '{}') || {};
+      let changed = false;
+      if (!prefs.avatar && cur.showAvatar === false) { delete cur.showAvatar; changed = true; }
+      if (!prefs.petlook && cur.showPetInLook === false) { delete cur.showPetInLook; changed = true; }
+      if (changed) localStorage.setItem(GAME_KEY, JSON.stringify(cur));
+    }
+  } catch (e) { /* 讀不到就算了 */ }
 
   // ── 2. 關閉畫面動畫（動畫時間設成 0，停在最後的樣子，不會讓等動畫結束的畫面卡住） ──
   const ANIM_CSS = `
@@ -21217,7 +21655,7 @@ html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-
   transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
 }`;
   const UI_CSS = `
-#pq-lite-btn { position: fixed; right: 12px; top: calc(50% + 46px); z-index: 2147483000; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+#pq-lite-btn { position: fixed; right: 12px; top: calc(50% + 76px); z-index: 2147483000; width: 34px; height: 34px; padding: 0; border-radius: 50%;
   border: 1px solid #8ea3bd; background: rgba(43, 50, 69, .9); color: #ffd54a; font-size: 16px; line-height: 32px; cursor: pointer; opacity: .7;
   box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 #pq-lite-btn:hover { opacity: 1; }
@@ -21270,12 +21708,13 @@ html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-
     const go = document.createElement('button'); go.className = 'pq-lite-go'; go.textContent = '套用並重新整理';
     go.addEventListener('click', () => {
       prefs = draft; savePrefs(prefs);
-      patchGame();   // 新打勾的項目寫進遊戲設定（取消打勾的項目不會改回去，請到遊戲的設定自己打開）
+      patchGame();     // 打勾的項目寫進遊戲設定
+      restoreGame();   // 1.0.4 取消打勾的項目改回遊戲預設
       location.reload();
     });
     const note = document.createElement('small');
     note.style.cssText = 'opacity:.7;font-size:11px';
-    note.textContent = '取消打勾＝這支腳本不再強制，要恢復請到遊戲設定裡打開。';
+    note.textContent = '取消打勾後按「套用並重新整理」＝改回遊戲原本的樣子（例如人物形象圖會再出現）。';
     row.append(go);
     panel.append(row, note);
     document.body.append(panel);
@@ -21288,13 +21727,16 @@ html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-
     if (document.getElementById('pq-lite-btn')) return;
     const btn = document.createElement('button');
     btn.id = 'pq-lite-btn'; btn.type = 'button'; btn.textContent = '⚡';
+    btn.setAttribute('data-pq-float', 'a-lite');   // 其他腳本的按鈕會讓開，不重疊
+    window.addEventListener('pq-float-open', (e) => { if (e.detail === 'a-lite') { e.preventDefault(); togglePanel(); } });   // 極簡瀏覽器把按鈕放在網址列後面時，按那裡的按鈕會送這個事件
     btn.title = '省資源模式設定';
     btn.setAttribute('aria-label', '省資源模式設定');
     btn.addEventListener('click', togglePanel);
     document.body.append(btn);
+    pqSizable(btn, 'pq-firefox-lite-size');   // Ctrl＋滾輪調整大小
   };
   if (document.body) ready(); else document.addEventListener('DOMContentLoaded', ready, { once: true });
-  if (window.__PQLITE_TEST__) window.__PQLITE_TEST__.api = { patchGame, loadPrefs, OPTIONS };
+  if (window.__PQLITE_TEST__) window.__PQLITE_TEST__.api = { patchGame, restoreGame, loadPrefs, OPTIONS, setPrefs: (p) => { prefs = p; } };
 })();
 
   }
@@ -21302,7 +21744,7 @@ html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-
 // [原始腳本標頭]
 // 原始 @name         P文字冒險Q 隱藏物品圖片
 // 原始 @namespace    pq-hide-item-icons
-// 原始 @version      1.2.1
+// 原始 @version      1.2.4
 // 原始 @description  背包、倉庫畫面不顯示物品圖片，只留名稱和數量。畫面右側中間有一顆「🖼」按鈕（「背包」「倉庫」視窗標題列也有），可以隨時切換顯示／隱藏，會記住設定。只改畫面樣式，不送任何指令、不讀 cookie。
 // 原始 @author       墨嶽
 // 原始 @match        https://playpq.com/*
@@ -21313,6 +21755,38 @@ html[data-pq-lite-anim] *, html[data-pq-lite-anim] *::before, html[data-pq-lite-
 
 (() => {
   'use strict';
+  // ── 按鈕大小（使用者要求「可以自由調整大小」）：滑鼠移到按鈕上，按住 Ctrl 滾動滾輪放大／縮小（60%～200%），每顆各自記住 ──
+  // 靠畫面右半邊的按鈕往左長、左半邊的往右長（貼邊的照樣貼邊）；after：大小改了之後讓腳本存位置、重新檢查重疊
+  function pqSizable(b, key, after) {
+    let s = 1;
+    try { s = Number(localStorage.getItem(key)) || 1; } catch (e) { s = 1; }
+    let tip = null, tipTimer = 0;
+    const refresh = () => {
+      s = Math.min(2, Math.max(0.6, Math.round(s * 10) / 10));
+      b.style.transformOrigin = b.offsetLeft + b.offsetWidth / 2 > window.innerWidth / 2 ? 'top right' : 'top left';
+      b.style.transform = s === 1 ? '' : 'scale(' + s + ')';
+      const r = b.getBoundingClientRect();   // 放大後超出畫面下緣就往上移
+      if (r.height && r.bottom > window.innerHeight) b.style.top = Math.max(0, (parseFloat(b.style.top) || 0) - (r.bottom - window.innerHeight)) + 'px';
+    };
+    b.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();   // 不要讓整個網頁跟著縮放
+      s += e.deltaY < 0 ? 0.1 : -0.1;
+      refresh();
+      try { if (s === 1) localStorage.removeItem(key); else localStorage.setItem(key, String(s)); } catch (e2) { /* 存不了就只在這次有效 */ }
+      if (!tip) { tip = document.createElement('div'); tip.style.cssText = 'position:fixed;z-index:2147483647;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.8);color:#fff;font:12px sans-serif;pointer-events:none'; }
+      const r = b.getBoundingClientRect();
+      tip.textContent = Math.round(s * 100) + '%';
+      tip.style.left = Math.max(0, Math.min(window.innerWidth - 50, r.left)) + 'px'; tip.style.top = Math.max(0, r.top - 22) + 'px';
+      document.body.append(tip);
+      clearTimeout(tipTimer); tipTimer = setTimeout(() => tip && tip.remove(), 900);
+      if (after) after();
+    }, { passive: false });
+    refresh();
+    return { refresh };
+  }
+  // 畫面上的左邊位置（放大後和實際設定的 left 不一樣）換成要設定的 left
+  function pqLeftFor(b, visualLeft) { return Math.round(visualLeft + (b.offsetLeft - b.getBoundingClientRect().left)); }
   const SITE = 'playpq.com';
   if (location.hostname !== SITE) return;
 
@@ -21394,11 +21868,14 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     if (document.getElementById('pq-hide-icons-float')) return;
     const b = document.createElement('button');
     b.id = 'pq-hide-icons-float';
+    b.setAttribute('data-pq-float', 'a-hide');   // 其他腳本的按鈕會讓開，不重疊
+    window.addEventListener('pq-float-open', (e) => { if (e.detail === 'a-hide') { e.preventDefault(); toggle({ preventDefault() {}, stopPropagation() {} }); } });   // 極簡瀏覽器把按鈕放在網址列後面時，按那裡的按鈕會送這個事件
     b.type = 'button';
     b.textContent = '🖼';
     b.setAttribute('aria-label', '切換物品圖片顯示');
     b.addEventListener('click', toggle);
     document.body.append(b);
+    pqSizable(b, 'pq-hide-item-icons-size');   // Ctrl＋滾輪調整大小
   }
 
   function scan() {
@@ -21445,8 +21922,8 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
 // [原始腳本標頭]
 // 原始 @name         P文字冒險Q 自動擺攤
 // 原始 @namespace    pq-auto-vend
-// 原始 @version      1.5.2
-// 原始 @description  商人系（有手推車、學會露天商店）用：一模一樣的商品合成一列（大量同一件裝備也一次設好），可以鎖定自己設的價格；勾選手推車裡要賣的東西，一鍵依「所有城鎮攤位最低價」自動定價並開攤；可以設定賣完或被收攤後自動重新上架、擺攤中賣掉幾格就收攤補貨（在野外掛機時可以自動用蝴蝶翅膀回城上架、再回去掛機）。用遊戲自己的開攤指令（和遊戲「開攤」按鈕送的相同），不讀 cookie。
+// 原始 @version      1.6.5
+// 原始 @description  商人系（有手推車、學會露天商店）用：一模一樣的商品合成一列（大量同一件裝備也一次設好），可以鎖定自己設的價格；可以從倉庫拿貨放進手推車再開攤；勾選手推車裡要賣的東西，一鍵依「所有城鎮攤位最低價」自動定價並開攤；可以設定賣完或被收攤後自動重新上架、擺攤中賣掉幾格就收攤補貨（在野外掛機時可以自動用蝴蝶翅膀回城上架、再回去掛機）。用遊戲自己的開攤指令（和遊戲「開攤」按鈕送的相同），不讀 cookie。
 // 原始 @author       墨嶽
 // 原始 @match        https://playpq.com/*
 // 原始 @run-at       document-idle
@@ -21624,6 +22101,88 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     }
     return low;
   }
+  // 1.6.0 倉庫補貨：每種商品記一個樣本（道具、精煉、卡片），手推車裡沒有時也能定價、從倉庫找同一種
+  const sampleOf = (x) => ({ itemId: x.itemId, refine: x.refine || 0, cards: cards(x) });
+  async function storageOf() {
+    const g = await req('GET', '/api/storage');   // 和遊戲倉庫畫面讀的相同
+    const st = g && g.storage;
+    if (!st || !Array.isArray(st.items)) throw new Error('讀不到倉庫');
+    return st.items.filter((x) => x && ID(x.sid) && ID(x.itemId) && !x.unidentified && !x.broken && !x.locked && !x.bound && !def(x.itemId).noTrade && !def(x.itemId).noVend);
+  }
+  const stockKinds = (plan) => Object.entries(plan.items).filter(([, e]) => e && e.on && e.stock);
+  // 不管單價、只算手推車現在能擺幾格（倉庫補貨用）
+  function slotsFromCart(snap, plan) {
+    const left = {}; let n = 0;
+    for (const x of sellable(snap)) {
+      const k = keyOf(x), e = plan.items[k];
+      if (!e || !e.on) continue;
+      if (!(k in left)) left[k] = e.max > 0 ? e.max : Infinity;
+      if (left[k] <= 0) continue;
+      left[k] -= Math.min(left[k], x.qty || 1); n++;
+    }
+    return n;
+  }
+  async function storageHas(plan) {
+    const ks = new Set(stockKinds(plan).map(([k]) => k));
+    if (!ks.size) return false;
+    try { return (await storageOf()).some((x) => ks.has(keyOf(x))); } catch (e) { return false; }
+  }
+  // 從倉庫拿貨：補到攤位格子放滿（有填「最多上架」就補到那個數量）；先進背包，再放進手推車
+  async function restock(id, plan, log) {
+    const kinds = stockKinds(plan);
+    if (!kinds.length) return false;
+    const L = await fresh();
+    if (!L) return false;
+    let snap = L.snap;
+    if (!inTown(snap) || snap.vend || !snap.cart) return false;
+    let free = maxKinds(snap) - slotsFromCart(snap, plan);
+    if (free <= 0) return false;
+    let items;
+    try { items = await storageOf(); } catch (e) { log(`📦 倉庫補貨：${e.message}（要在有卡普拉的城鎮）`); return false; }
+    const cart = snap.cart;
+    const cartItems = Array.isArray(cart.items) ? cart.items : [];
+    let slotsLeft = (Number(cart.maxSlots) || 100) - cartItems.length;
+    let cartW = Number(cart.maxWeight) > 0 ? Number(cart.maxWeight) - (Number(cart.weight) || 0) : Infinity;
+    let bodyW = Number(snap.derived && snap.derived.weightMax) > 0 ? Number(snap.derived.weightMax) - (Number(snap.weight) || 0) : Infinity;
+    const pick = [], want = {};
+    for (const [k, e] of kinds) {
+      const inCart = cartItems.filter((x) => x && keyOf(x) === k).reduce((t, x) => t + (x.qty || 1), 0);
+      want[k] = e.max > 0 ? Math.max(0, e.max - inCart) : Infinity;
+    }
+    // 輪流補（每種先補一格），和開攤時輪流放的順序一樣
+    const queues = kinds.map(([k]) => [k, items.filter((x) => keyOf(x) === k).sort((a, b) => (a.qty || 1) - (b.qty || 1))]);
+    for (let more = true; more;) {
+      more = false;
+      for (const [k, q] of queues) {
+        if (free <= 0 || slotsLeft <= 0 || pick.length >= 100) break;
+        if (!q.length || want[k] <= 0) continue;
+        const s2 = q.shift();
+        const w = Number(def(s2.itemId).weight) || 0;
+        let n = Math.min(s2.qty || 1, want[k]);
+        if (w > 0) n = Math.min(n, Math.floor(Math.min(cartW, bodyW) / w));
+        if (n <= 0) continue;
+        pick.push({ sid: s2.sid, qty: n, k });
+        want[k] -= n; free--; slotsLeft--; cartW -= n * w; bodyW -= n * w;
+        more = true;
+      }
+    }
+    if (!pick.length) { log('📦 倉庫補貨：倉庫沒有要補的貨（或手推車、背包放不下）'); return false; }
+    const keys = new Set(pick.map((x) => x.k));
+    const total = pick.reduce((t, x) => t + x.qty, 0);
+    const old = new Map((snap.inventory || []).map((x) => [x.uid, x.qty || 1]));
+    await command(id, { type: 'storageWithdraw', items: pick.map(({ sid, qty }) => ({ sid, qty })) });
+    const newOnes = (s3) => (s3.inventory || []).filter((x) => x && ID(x.uid) && keys.has(keyOf(x)))
+      .map((x) => ({ uid: x.uid, qty: (x.qty || 1) - (old.get(x.uid) || 0) })).filter((x) => x.qty > 0);
+    snap = await waitLive((s3) => newOnes(s3).reduce((t, x) => t + x.qty, 0) >= total, 30000) || (await fresh() || {}).snap;
+    const put = snap ? newOnes(snap) : [];
+    if (!put.length) throw new Error('從倉庫取出了，但背包裡找不到剛拿出來的東西');
+    const cartBefore = (snap.cart && snap.cart.items || []).filter((x) => x && keys.has(keyOf(x))).reduce((t, x) => t + (x.qty || 1), 0);
+    const putQty = put.reduce((t, x) => t + x.qty, 0);
+    await command(id, { type: 'cartPutMany', items: put.slice(0, 100) });
+    await waitLive((s3) => (s3.cart && s3.cart.items || []).filter((x) => x && keys.has(keyOf(x))).reduce((t, x) => t + (x.qty || 1), 0) >= cartBefore + putQty, 30000);
+    log(`📦 倉庫補貨：取出 ${total.toLocaleString()} 個（${pick.length} 格）放進手推車`);
+    return true;
+  }
   function priceFrom(plan, x, low) {
     const sell = Number(def(x.itemId).sell) || 0;
     const floor = Math.max(1, Math.ceil(sell * plan.floorMul / 100));
@@ -21635,7 +22194,9 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
   }
   async function autoPrice(id, snap, plan, log) {
     const done = new Set();
-    for (const x of sellable(snap)) {
+    const list = sellable(snap);
+    for (const [k, e] of Object.entries(plan.items)) if (e && e.on && e.sample && ID(e.sample.itemId) && !list.some((x) => keyOf(x) === k)) list.push(e.sample);
+    for (const x of list) {
       const k = keyOf(x);
       const e = plan.items[k];
       if (!e || !e.on || done.has(k)) continue;
@@ -21648,18 +22209,28 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     }
   }
   // 1.3.0：一種商品分成很多堆（例如很多把一模一樣的裝備，每把各一格）時，一堆佔一格，依序擺到攤位放滿為止
+  //   1.6.0：好幾種商品時輪流放（每種先放一格、再放第二格…），不會讓同一種把攤位佔滿
   function buildOrder(snap, plan, skipUids) {
-    const out = [], left = {};
+    const out = [], left = {}, queues = new Map();
     for (const x of sellable(snap)) {
       if (skipUids && skipUids.has(x.uid)) continue;
       const k = keyOf(x), e = plan.items[k];
       if (!e || !e.on || !(Number(e.price) >= 1)) continue;
-      if (!(k in left)) left[k] = e.max > 0 ? e.max : Infinity;
-      if (left[k] <= 0) continue;
-      const qty = Math.min(left[k], x.qty || 1);
-      left[k] -= qty;
-      out.push({ cartUid: x.uid, qty, price: Math.min(1e11, Math.round(Number(e.price))) });
-      if (out.length >= maxKinds(snap)) break;
+      if (!queues.has(k)) { queues.set(k, []); left[k] = e.max > 0 ? e.max : Infinity; }
+      queues.get(k).push(x);
+    }
+    const cap = maxKinds(snap);
+    for (let more = true; more && out.length < cap;) {
+      more = false;
+      for (const [k, q] of queues) {
+        if (out.length >= cap) break;
+        if (!q.length || left[k] <= 0) continue;
+        const x = q.shift();
+        const qty = Math.min(left[k], x.qty || 1);
+        left[k] -= qty;
+        out.push({ cartUid: x.uid, qty, price: Math.min(1e11, Math.round(Number(plan.items[k].price))) });
+        more = true;
+      }
     }
     return out;
   }
@@ -21727,6 +22298,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       snap = await waitLive((s) => inTown(s), TOWN_WAIT);
       if (!snap) { await resume('用了蝴蝶翅膀，但等不到回到城鎮（儲存點要設在城鎮）'); return; }
       await sleep(T && T.stepMs ? T.stepMs : STEP_MS);   // 剛到城鎮先等一下
+      try { await restock(id, plan, log); } catch (e) { log('📦 倉庫補貨失敗：' + e.message); }
       const L2 = await fresh();
       if (plan.reprice) { await autoPrice(id, L2.snap, plan, log); putPlan(id, plan); }
       await openVend(id, L2.snap, plan, (t) => log('自動回城上架：' + t));
@@ -21755,15 +22327,17 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       const slots = liveSlots(snap);
       const empty = maxKinds(snap) - slots.length;
       const more = buildOrder(snap, plan, new Set(slots.map((v) => v.cartUid))).length;
-      if (empty >= plan.refill && more > 0) {
+      if (empty >= plan.refill && (more > 0 || await storageHas(plan))) {
         busy = true;
         try {
           log(`🔁 攤位空出 ${empty} 格：收攤補貨`);
           await command(id, { type: 'vendClose' });
           const s2 = await waitLive((x) => !x.vend, 30000);
           if (!s2) throw new Error('等不到收攤');
-          if (plan.reprice) { await autoPrice(id, s2, plan, log); putPlan(id, plan); }
-          await openVend(id, s2, plan, (t) => log('補貨：' + t));
+          await restock(id, plan, log);
+          const s3 = (await fresh() || {}).snap || s2;
+          if (plan.reprice) { await autoPrice(id, s3, plan, log); putPlan(id, plan); }
+          await openVend(id, s3, plan, (t) => log('補貨：' + t));
           fails = 0; failAt = 0;
         } catch (e) {
           fails++; failAt = Date.now();
@@ -21775,7 +22349,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     if (!plan.auto || open || blockReason(snap)) return;
     if (fails >= 3) return;
     if (failAt && Date.now() - failAt < FAIL_COOLDOWN) return;
-    if (!buildOrder(snap, plan).length) return;
+    if (!buildOrder(snap, plan).length && !stockKinds(plan).length) return;
     if (!inTown(snap)) {
       if (!plan.autoTown) { if (justClosed) log('人在野外：沒有勾「在野外時自動回城上架」，所以不會回城（要回城請勾選後按「只存設定」，或直接按「開攤」）'); return; }
       const wait = lastTown(id) + plan.townGap * 60000 - Date.now();
@@ -21786,8 +22360,10 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     }
     busy = true;
     try {
-      if (plan.reprice) { await autoPrice(id, snap, plan, log); putPlan(id, plan); }
-      await openVend(id, snap, plan, (t) => log('自動上架：' + t));
+      let cur = snap;
+      if (await restock(id, plan, log)) cur = (await fresh() || {}).snap || snap;
+      if (plan.reprice) { await autoPrice(id, cur, plan, log); putPlan(id, plan); }
+      await openVend(id, cur, plan, (t) => log('自動上架：' + t));
       fails = 0; failAt = 0;
     } catch (e) {
       fails++; failAt = Date.now();
@@ -21801,6 +22377,86 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
   const BTN = 'padding:3px 8px;border-radius:4px;border:1px solid #778;background:#2b3245;color:#fff;cursor:pointer;font:inherit';
   function numInput(v, w, min, max) { const i = el('input', `width:${w}px;padding:1px 4px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit`); i.type = 'number'; i.min = min; i.max = max; i.value = v; return i; }
 
+
+  // ── 腳本按鈕不重疊＋磁吸對齊（使用者要求）──
+  // 畫面上標了 data-pq-float 的浮動按鈕：
+  // ・自動檢查（每 2 秒、視窗大小改變）只讓「排在後面」的按鈕讓開（名字比較），誰讓誰固定，關掉遊戲重開位置不會變；
+  // ・拖曳放開時：靠近別的按鈕（40px 內）就磁吸對齊，排在它正上方或正下方（間隔 6px），還重疊就上下找最近的空位。
+  // ── 按鈕大小（使用者要求「可以自由調整大小」）：滑鼠移到按鈕上，按住 Ctrl 滾動滾輪放大／縮小（60%～200%），每顆各自記住 ──
+  // 靠畫面右半邊的按鈕往左長、左半邊的往右長（貼邊的照樣貼邊）；after：大小改了之後讓腳本存位置、重新檢查重疊
+  function pqSizable(b, key, after) {
+    let s = 1;
+    try { s = Number(localStorage.getItem(key)) || 1; } catch (e) { s = 1; }
+    let tip = null, tipTimer = 0;
+    const refresh = () => {
+      s = Math.min(2, Math.max(0.6, Math.round(s * 10) / 10));
+      b.style.transformOrigin = b.offsetLeft + b.offsetWidth / 2 > window.innerWidth / 2 ? 'top right' : 'top left';
+      b.style.transform = s === 1 ? '' : 'scale(' + s + ')';
+      const r = b.getBoundingClientRect();   // 放大後超出畫面下緣就往上移
+      if (r.height && r.bottom > window.innerHeight) b.style.top = Math.max(0, (parseFloat(b.style.top) || 0) - (r.bottom - window.innerHeight)) + 'px';
+    };
+    b.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();   // 不要讓整個網頁跟著縮放
+      s += e.deltaY < 0 ? 0.1 : -0.1;
+      refresh();
+      try { if (s === 1) localStorage.removeItem(key); else localStorage.setItem(key, String(s)); } catch (e2) { /* 存不了就只在這次有效 */ }
+      if (!tip) { tip = document.createElement('div'); tip.style.cssText = 'position:fixed;z-index:2147483647;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.8);color:#fff;font:12px sans-serif;pointer-events:none'; }
+      const r = b.getBoundingClientRect();
+      tip.textContent = Math.round(s * 100) + '%';
+      tip.style.left = Math.max(0, Math.min(window.innerWidth - 50, r.left)) + 'px'; tip.style.top = Math.max(0, r.top - 22) + 'px';
+      document.body.append(tip);
+      clearTimeout(tipTimer); tipTimer = setTimeout(() => tip && tip.remove(), 900);
+      if (after) after();
+    }, { passive: false });
+    refresh();
+    return { refresh };
+  }
+  // 畫面上的左邊位置（放大後和實際設定的 left 不一樣）換成要設定的 left
+  function pqLeftFor(b, visualLeft) { return Math.round(visualLeft + (b.offsetLeft - b.getBoundingClientRect().left)); }
+  function pqFloatOthers(b, auto) {
+    const me = b.getAttribute('data-pq-float') || '';
+    return [...document.querySelectorAll('[data-pq-float]')].filter((e) => e !== b && !b.contains(e) && (!auto || (e.getAttribute('data-pq-float') || '') < me)).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  }
+  // 找空位：先在同一直行上下找最近的；視窗太矮放不下就往畫面中間移一行（按鈕寬＋6px）再找（群組視窗的小格子也不重疊）
+  function pqFreeSpot(b, auto) {
+    if (!b || !b.isConnected) return null;
+    const r0 = b.getBoundingClientRect();
+    if (!r0.width || !r0.height) return null;
+    const hitIn = (list, l, t) => list.some((r) => l < r.right + 2 && l + r0.width > r.left - 2 && t < r.bottom + 4 && t + r0.height > r.top - 4);
+    if (!hitIn(pqFloatOthers(b, auto), r0.left, r0.top)) return null;
+    const all = pqFloatOthers(b, false);   // 讓開時找的空位要避開所有按鈕
+    const maxT = window.innerHeight - r0.height, maxL = window.innerWidth - r0.width;
+    const dir = r0.left + r0.width / 2 > window.innerWidth / 2 ? -1 : 1;
+    for (let col = 0; col < 8; col++) {
+      const l = Math.round(r0.left + dir * col * (r0.width + 6));
+      if (l < 0 || l > maxL) break;
+      if (!hitIn(all, l, r0.top) && col) return { l, t: Math.round(r0.top), col };
+      for (let d = 8; d < window.innerHeight; d += 8) for (const t of [r0.top + d, r0.top - d]) if (t >= 0 && t <= maxT && !hitIn(all, l, t)) return { l, t: Math.round(t), col };
+    }
+    return null;
+  }
+  function pqMagnet(b, keepX) {
+    if (!b || !b.isConnected) return null;
+    const r0 = b.getBoundingClientRect();
+    if (!r0.width || !r0.height) return null;
+    const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+    let best = null, bd = 1e9;
+    for (const r of pqFloatOthers(b, false)) {
+      const ocx = r.left + r.width / 2;
+      if (Math.abs(ocx - cx) > 40) continue;
+      const below = cy >= r.top + r.height / 2;
+      const gap = below ? r0.top - r.bottom : r.top - r0.bottom;
+      if (gap > 40) continue;
+      const d = Math.abs(gap) + Math.abs(ocx - cx);
+      if (d < bd) { bd = d; best = { r, below }; }
+    }
+    if (!best) return null;
+    const { r, below } = best;
+    const t = Math.round(below ? r.bottom + 6 : r.top - r0.height - 6);
+    if (t < 0 || t > window.innerHeight - r0.height) return null;
+    return { l: keepX ? r0.left : Math.round(r.left + (r.width - r0.width) / 2), t };
+  }
   function buildUi() {
     // 1.4.1 按鈕放大成和「MVP 時刻表」一樣的方塊（圖示＋文字）
     const btn = el('button', 'position:fixed;z-index:2147483000;width:58px;height:64px;padding:4px 2px;border-radius:12px;border:1px solid #8ea3bd;background:rgba(30,41,59,.95);color:#fff;cursor:grab;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:bold 13px/1.15 "Microsoft JhengHei",sans-serif');
@@ -21809,8 +22465,10 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     let pos = { right: 12, top: 220 };
     try { pos = Object.assign(pos, JSON.parse(localStorage.getItem(POS) || '{}')); } catch (e) { /* ignore */ }
     // 1.5.1：記住的位置跑到畫面外（視窗變小）時拉回畫面裡
+    // 1.6.1 吸附：side＝'right'（貼右邊）／'left'（貼左邊），視窗大小改變也留在邊緣
     const place = () => {
-      const r = Math.min(Math.max(0, window.innerWidth - 60), Math.max(0, pos.right)), t = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, pos.top));
+      if (pos.side === 'right') pos.right = 0; else if (pos.side === 'left') pos.right = window.innerWidth - 58;
+      const r = Math.min(Math.max(0, window.innerWidth - 58), Math.max(0, pos.right)), t = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, pos.top));
       btn.style.right = r + 'px'; btn.style.top = t + 'px';
     };
     window.addEventListener('resize', () => place());
@@ -21821,12 +22479,27 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
-      pos = { right: Math.max(0, Math.min(window.innerWidth - 60, drag.r - dx)), top: Math.max(0, Math.min(window.innerHeight - 66, drag.t + dy)) };
+      pos = { right: Math.max(0, Math.min(window.innerWidth - 58, drag.r - dx)), top: Math.max(0, Math.min(window.innerHeight - 66, drag.t + dy)) };
       place();
     });
-    btn.addEventListener('pointerup', () => { if (drag && moved) { try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ } } drag = null; });
+    btn.addEventListener('pointerup', () => {
+      if (drag && moved) {
+        // 拉到左邊或右邊視窗邊緣附近（48px 內）放開，就吸附到邊緣
+        pos.side = pos.right < 48 ? 'right' : pos.right > window.innerWidth - 58 - 48 ? 'left' : null;
+        if (pos.side) { btn.style.transition = 'right .15s ease-out'; place(); setTimeout(() => { btn.style.transition = ''; }, 200); }
+        try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ }
+        setTimeout(() => { sz.refresh(); const m = pqMagnet(btn, !!pos.side); if (m) { if (!pos.side) pos.right = Math.max(0, window.innerWidth - pqLeftFor(btn, m.l) - 58); pos.top = m.t; place(); } unstack(true); try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ } }, 220);
+      }
+      drag = null;
+    });
     btn.addEventListener('click', () => { if (!moved) toggle(); });
     document.body.append(btn);
+    btn.setAttribute('data-pq-float', 'c-vend');
+    window.addEventListener('pq-float-open', (e) => { if (e.detail === 'c-vend') { e.preventDefault(); toggle(); } });   // 極簡瀏覽器把按鈕放在網址列後面時，按那裡的按鈕會送這個事件
+    function unstack(all) { if (!all && btn.matches(':active')) return; const p = pqFreeSpot(btn, !all); if (p) { if (p.col) { pos.side = null; pos.right = Math.max(0, window.innerWidth - pqLeftFor(btn, p.l) - 58); } pos.top = p.t; place(); try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ } } }
+    setInterval(() => { if (!document.hidden) unstack(false); }, 2000);
+    const sz = pqSizable(btn, 'pq-auto-vend-size', () => { pos.top = parseFloat(btn.style.top) || 0; try { localStorage.setItem(POS, JSON.stringify(pos)); } catch (e) { /* ignore */ } unstack(true); });   // Ctrl＋滾輪調整大小
+    window.addEventListener('resize', () => setTimeout(() => unstack(false), 60));
 
     let panel = null, status = null, listBox = null, logBox = null;
     function toggle() {
@@ -21889,7 +22562,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
       const tableWrap = el('div', 'max-height:260px;overflow:auto;border:1px solid #3a4256;border-radius:4px;margin:4px 0');
       const t = el('table', 'width:100%;border-collapse:collapse;font-size:12px');
       const hr = el('tr', 'background:#2a3142');
-      for (const h of ['賣', '手推車的商品（一模一樣的合成一列）', '最多上架（0＝全部）', '單價', '🔒固定價']) hr.append(el('th', 'padding:3px 4px;text-align:left;font-weight:normal;opacity:.8', h));
+      for (const h of ['賣', '商品（一模一樣的合成一列）', '最多上架（0＝全部）', '單價', '🔒固定價', '📦倉庫補貨']) hr.append(el('th', 'padding:3px 4px;text-align:left;font-weight:normal;opacity:.8', h));
       t.append(hr);
       const kinds = new Map();
       for (const x of goods) {
@@ -21897,6 +22570,13 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         if (!kinds.has(k)) kinds.set(k, { x, total: 0, stacks: 0, qtys: [] });
         const g = kinds.get(k); g.total += x.qty || 1; g.stacks++; g.qtys.push(x.qty || 1);
       }
+      // 1.6.0 勾了倉庫補貨、手推車裡現在沒有的也列出來；倉庫有幾個
+      for (const [k, e] of Object.entries(plan.items)) {
+        if (!kinds.has(k) && e && e.stock && e.sample && ID(e.sample.itemId)) kinds.set(k, { x: e.sample, total: 0, stacks: 0, qtys: [] });
+      }
+      let stored = null;
+      try { stored = await storageOf(); } catch (e) { stored = null; }
+      const inStore = (k) => (stored ? stored.filter((x) => keyOf(x) === k).reduce((t, x) => t + (x.qty || 1), 0) : null);
       const rows = [];
       for (const [k, g] of kinds) {
         const e = plan.items[k] || {};
@@ -21908,17 +22588,21 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         const sell = Number(def(g.x.itemId).sell) || 0;
         const td = el('td', 'padding:3px 4px'); td.append(cb);
         const nm = el('td', 'padding:3px 4px', `${nameOf(g.x)} ×${g.total.toLocaleString()}`);
-        nm.append(el('div', 'font-size:10px;opacity:.6', (g.stacks > 1 ? `分成 ${g.stacks} 堆（一堆佔攤位一格）・` : '') + (sell > 0 ? `NPC 賣價 ${sell.toLocaleString()}` : 'NPC 不收')));
+        const sc = inStore(k);
+        nm.append(el('div', 'font-size:10px;opacity:.6', (g.total === 0 ? '手推車沒有・' : '') + (g.stacks > 1 ? `分成 ${g.stacks} 堆（一堆佔攤位一格）・` : '') + (sc !== null ? `倉庫 ${sc.toLocaleString()} 個・` : '') + (sell > 0 ? `NPC 賣價 ${sell.toLocaleString()}` : 'NPC 不收')));
+        const stock = el('input'); stock.type = 'checkbox'; stock.checked = !!e.stock; stock.title = '打勾＝上架前手推車不夠時，從倉庫拿同一種（同精煉、同卡片）放進手推車';
+        const ts = el('td', 'padding:3px 4px;text-align:center'); ts.append(stock);
         const tq = el('td', 'padding:3px 4px'); tq.append(qty);
         const tp = el('td', 'padding:3px 4px'); tp.append(price);
         const tl = el('td', 'padding:3px 4px;text-align:center'); tl.append(lock);
-        tr.append(td, nm, tq, tp, tl);
+        tr.append(td, nm, tq, tp, tl, ts);
         t.append(tr);
-        rows.push({ k, cb, qty, price, lock, g });
+        rows.push({ k, cb, qty, price, lock, stock, g });
       }
       // 1.4.0 一次勾選：照順序勾到攤位格子放滿（最多 cap 格）；上面顯示已經用掉幾格
       const slotsOf = (r) => {   // 這一種會佔幾格（一堆一格，有填「最多上架」就到數量為止）
         const max = Math.max(0, Math.round(Number(r.qty.value) || 0));
+        if (!r.g.stacks) return r.cb.checked && r.stock.checked ? 1 : 0;   // 手推車沒有、要從倉庫補：至少一格
         if (!max) return r.g.stacks;
         let left = max, n = 0;
         for (const q of r.g.qtys) { if (left <= 0) break; left -= q; n++; }
@@ -21943,11 +22627,14 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         recount();
       });
       bNone.addEventListener('click', () => { for (const r of rows) r.cb.checked = false; recount(); });
-      pickBar.append(bFill, bNone, counter);
+      const bStore = el('button', BTN, '📦 從倉庫加商品…');
+      bStore.title = '列出倉庫裡可以擺攤的東西，加進擺攤清單（自動勾「賣」和「倉庫補貨」）';
+      bStore.addEventListener('click', () => storePicker(id));
+      pickBar.append(bFill, bNone, bStore, counter);
       for (const r of rows) { r.cb.addEventListener('change', recount); r.qty.addEventListener('input', recount); }
       recount();
       tableWrap.append(t);
-      if (!goods.length) tableWrap.append(el('div', 'padding:8px;opacity:.7', '手推車裡沒有可以擺攤的東西（上鎖、綁定、不能交易的不能擺）'));
+      if (!rows.length) tableWrap.append(el('div', 'padding:8px;opacity:.7', '手推車裡沒有可以擺攤的東西（上鎖、綁定、不能交易的不能擺）；可以按「📦 從倉庫加商品…」'));
       // 定價規則
       const r2 = el('div', 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:12px');
       const under = numInput(plan.undercut, 70, 0, 1e9), floor = numInput(plan.floorMul, 60, 0, 100000), none = numInput(plan.noneMul, 60, 1, 100000);
@@ -21986,7 +22673,8 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         for (const r of rows) {
           const old = p.items[r.k] || {};
           const price = Math.max(0, Math.round(Number(r.price.value) || 0));
-          p.items[r.k] = { on: r.cb.checked, lock: r.lock.checked, max: Math.max(0, Math.round(Number(r.qty.value) || 0)), price: price > 0 ? price : (old.price || 0) };
+          p.items[r.k] = { on: r.cb.checked, lock: r.lock.checked, max: Math.max(0, Math.round(Number(r.qty.value) || 0)), price: price > 0 ? price : (old.price || 0),
+            stock: r.stock.checked, sample: sampleOf(r.g.x) };
         }
         if (rows.some((r) => r.cb.checked && r.lock.checked && !(Number(r.price.value) >= 1))) log('有勾「🔒固定價」但沒填單價的商品，請填單價');
         putPlan(id, p);
@@ -22021,7 +22709,9 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
           setTimeout(render, 1500);
           return;
         }
-        await openVend(id, cur, p, log);
+        let cur2 = cur;
+        if (await restock(id, p, log)) cur2 = (await fresh() || {}).snap || cur;
+        await openVend(id, cur2, p, log);
         setTimeout(render, 1500);
       }));
       bClose.addEventListener('click', () => run(async () => {
@@ -22033,6 +22723,55 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         setTimeout(render, 1500);
       }));
       renderLog();
+    }
+    // 1.6.0 從倉庫加商品：列出倉庫裡能擺攤的東西（一模一樣的合成一列），按「加入」放進擺攤清單
+    async function storePicker(id) {
+      const back = el('div', 'position:fixed;inset:0;z-index:2147483002;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center');
+      const box = el('div', 'width:min(480px,94vw);max-height:80vh;overflow:auto;padding:10px 12px;border:1px solid #60a5fa;border-radius:8px;background:#1f2533;color:#e5e7eb;font:13px/1.5 "Microsoft JhengHei",sans-serif');
+      back.append(box);
+      back.addEventListener('mousedown', (e) => { if (e.target === back) back.remove(); });
+      const head = el('div', 'display:flex;align-items:center;gap:6px;margin-bottom:6px');
+      const close = el('button', BTN + ';margin-left:auto', '關閉'); close.addEventListener('click', () => back.remove());
+      head.append(el('b', 'font-size:14px', '📦 從倉庫加商品'), close);
+      const q = el('input', 'width:100%;box-sizing:border-box;padding:4px 6px;border-radius:3px;border:1px solid #667;background:#141925;color:#fff;font:inherit;margin-bottom:6px');
+      q.placeholder = '搜尋名稱';
+      const list = el('div', '', '讀取中…');
+      box.append(head, q, list);
+      document.body.append(back);
+      let gs = [];
+      try {
+        const items = await storageOf();
+        const m = new Map();
+        for (const x of items) { const k = keyOf(x); if (!m.has(k)) m.set(k, { k, x, total: 0, stacks: 0 }); const g = m.get(k); g.total += x.qty || 1; g.stacks++; }
+        gs = [...m.values()].sort((a, b) => b.stacks - a.stacks || nameOf(a.x).localeCompare(nameOf(b.x)));
+      } catch (e) { list.textContent = e.message + '（要在有卡普拉的城鎮）'; return; }
+      const draw = () => {
+        list.textContent = '';
+        const plan = getPlan(id);
+        const shown = gs.filter((g) => !q.value.trim() || nameOf(g.x).includes(q.value.trim()));
+        if (!shown.length) { list.append(el('div', 'opacity:.7', '沒有符合的物品')); return; }
+        for (const g of shown) {
+          const row = el('div', 'display:flex;align-items:center;gap:6px;padding:3px 0;border-top:1px solid #2f3647');
+          row.append(el('span', 'flex:1', `${nameOf(g.x)} ×${g.total.toLocaleString()}${g.stacks > 1 ? `（${g.stacks} 格）` : ''}`));
+          const e = plan.items[g.k];
+          if (e && e.on && e.stock) row.append(el('span', 'font-size:11px;opacity:.7', '已在清單'));
+          else {
+            const add = el('button', BTN, '加入');
+            add.addEventListener('click', () => {
+              const p = getPlan(id);
+              const old = p.items[g.k] || {};
+              p.items[g.k] = { on: true, stock: true, lock: !!old.lock, max: old.max || 0, price: old.price || 0, sample: sampleOf(g.x) };
+              putPlan(id, p);
+              log(`📦 已加入擺攤清單：${nameOf(g.x)}（上架前會從倉庫拿貨；單價可以按「依市場自動定價」或自己填）`);
+              draw(); render();
+            });
+            row.append(add);
+          }
+          list.append(row);
+        }
+      };
+      q.addEventListener('input', draw);
+      draw();
     }
     async function renderStatus() {
       if (!panel || !status) return;
@@ -22067,7 +22806,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
 // [原始腳本標頭]
 // 原始 @name         P文字冒險Q 手推車掛機
 // 原始 @namespace    pq-cart-auto
-// 原始 @version      1.0.5
+// 原始 @version      1.0.10
 // 原始 @description  掛機中背包負重到設定值（預設 49%），把掛機設定「存倉」清單的道具放進手推車；手推車滿了自己扛；手推車滿、背包也到「回城」值（預設 85%）時，停止掛機 → 蝴蝶翅膀回儲存點 → 身上與手推車的存倉道具一次存倉 → 重新開始掛機。每個分頁管自己目前的角色，每隻角色各自開關（預設關閉）。只用遊戲自己的 API（同源、和遊戲手推車／倉庫畫面送的相同），不讀 cookie。
 // 原始 @author       墨嶽
 // 原始 @match        https://playpq.com/*
@@ -22444,18 +23183,100 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     document.body.append(panel);
   }
   // 1.0.2：記住的位置跑到畫面外（例如之前視窗比較大）時拉回畫面裡，不然按鈕會「不見」
+  let btnSide = null;   // 1.0.6 吸附在左邊／右邊邊緣
   function clampBtn() {
     if (!btn) return;
     const x = parseFloat(btn.style.left) || 0, y = parseFloat(btn.style.top) || 0;
-    const nx = Math.min(Math.max(0, window.innerWidth - 60), Math.max(0, x)), ny = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, y));
+    const nx = btnSide === 'left' ? 0 : btnSide === 'right' ? window.innerWidth - 58 : Math.min(Math.max(0, window.innerWidth - 58), Math.max(0, x)), ny = Math.min(Math.max(0, window.innerHeight - 66), Math.max(0, y));
     if (nx !== x || ny !== y) { btn.style.left = nx + 'px'; btn.style.top = ny + 'px'; }
   }
   window.addEventListener('resize', () => clampBtn());
+
+  // ── 腳本按鈕不重疊＋磁吸對齊（使用者要求）──
+  // 畫面上標了 data-pq-float 的浮動按鈕：
+  // ・自動檢查（每 2 秒、視窗大小改變）只讓「排在後面」的按鈕讓開（名字比較），誰讓誰固定，關掉遊戲重開位置不會變；
+  // ・拖曳放開時：靠近別的按鈕（40px 內）就磁吸對齊，排在它正上方或正下方（間隔 6px），還重疊就上下找最近的空位。
+  // ── 按鈕大小（使用者要求「可以自由調整大小」）：滑鼠移到按鈕上，按住 Ctrl 滾動滾輪放大／縮小（60%～200%），每顆各自記住 ──
+  // 靠畫面右半邊的按鈕往左長、左半邊的往右長（貼邊的照樣貼邊）；after：大小改了之後讓腳本存位置、重新檢查重疊
+  function pqSizable(b, key, after) {
+    let s = 1;
+    try { s = Number(localStorage.getItem(key)) || 1; } catch (e) { s = 1; }
+    let tip = null, tipTimer = 0;
+    const refresh = () => {
+      s = Math.min(2, Math.max(0.6, Math.round(s * 10) / 10));
+      b.style.transformOrigin = b.offsetLeft + b.offsetWidth / 2 > window.innerWidth / 2 ? 'top right' : 'top left';
+      b.style.transform = s === 1 ? '' : 'scale(' + s + ')';
+      const r = b.getBoundingClientRect();   // 放大後超出畫面下緣就往上移
+      if (r.height && r.bottom > window.innerHeight) b.style.top = Math.max(0, (parseFloat(b.style.top) || 0) - (r.bottom - window.innerHeight)) + 'px';
+    };
+    b.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();   // 不要讓整個網頁跟著縮放
+      s += e.deltaY < 0 ? 0.1 : -0.1;
+      refresh();
+      try { if (s === 1) localStorage.removeItem(key); else localStorage.setItem(key, String(s)); } catch (e2) { /* 存不了就只在這次有效 */ }
+      if (!tip) { tip = document.createElement('div'); tip.style.cssText = 'position:fixed;z-index:2147483647;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.8);color:#fff;font:12px sans-serif;pointer-events:none'; }
+      const r = b.getBoundingClientRect();
+      tip.textContent = Math.round(s * 100) + '%';
+      tip.style.left = Math.max(0, Math.min(window.innerWidth - 50, r.left)) + 'px'; tip.style.top = Math.max(0, r.top - 22) + 'px';
+      document.body.append(tip);
+      clearTimeout(tipTimer); tipTimer = setTimeout(() => tip && tip.remove(), 900);
+      if (after) after();
+    }, { passive: false });
+    refresh();
+    return { refresh };
+  }
+  // 畫面上的左邊位置（放大後和實際設定的 left 不一樣）換成要設定的 left
+  function pqLeftFor(b, visualLeft) { return Math.round(visualLeft + (b.offsetLeft - b.getBoundingClientRect().left)); }
+  function pqFloatOthers(b, auto) {
+    const me = b.getAttribute('data-pq-float') || '';
+    return [...document.querySelectorAll('[data-pq-float]')].filter((e) => e !== b && !b.contains(e) && (!auto || (e.getAttribute('data-pq-float') || '') < me)).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  }
+  // 找空位：先在同一直行上下找最近的；視窗太矮放不下就往畫面中間移一行（按鈕寬＋6px）再找（群組視窗的小格子也不重疊）
+  function pqFreeSpot(b, auto) {
+    if (!b || !b.isConnected) return null;
+    const r0 = b.getBoundingClientRect();
+    if (!r0.width || !r0.height) return null;
+    const hitIn = (list, l, t) => list.some((r) => l < r.right + 2 && l + r0.width > r.left - 2 && t < r.bottom + 4 && t + r0.height > r.top - 4);
+    if (!hitIn(pqFloatOthers(b, auto), r0.left, r0.top)) return null;
+    const all = pqFloatOthers(b, false);   // 讓開時找的空位要避開所有按鈕
+    const maxT = window.innerHeight - r0.height, maxL = window.innerWidth - r0.width;
+    const dir = r0.left + r0.width / 2 > window.innerWidth / 2 ? -1 : 1;
+    for (let col = 0; col < 8; col++) {
+      const l = Math.round(r0.left + dir * col * (r0.width + 6));
+      if (l < 0 || l > maxL) break;
+      if (!hitIn(all, l, r0.top) && col) return { l, t: Math.round(r0.top), col };
+      for (let d = 8; d < window.innerHeight; d += 8) for (const t of [r0.top + d, r0.top - d]) if (t >= 0 && t <= maxT && !hitIn(all, l, t)) return { l, t: Math.round(t), col };
+    }
+    return null;
+  }
+  function pqMagnet(b, keepX) {
+    if (!b || !b.isConnected) return null;
+    const r0 = b.getBoundingClientRect();
+    if (!r0.width || !r0.height) return null;
+    const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+    let best = null, bd = 1e9;
+    for (const r of pqFloatOthers(b, false)) {
+      const ocx = r.left + r.width / 2;
+      if (Math.abs(ocx - cx) > 40) continue;
+      const below = cy >= r.top + r.height / 2;
+      const gap = below ? r0.top - r.bottom : r.top - r0.bottom;
+      if (gap > 40) continue;
+      const d = Math.abs(gap) + Math.abs(ocx - cx);
+      if (d < bd) { bd = d; best = { r, below }; }
+    }
+    if (!best) return null;
+    const { r, below } = best;
+    const t = Math.round(below ? r.bottom + 6 : r.top - r0.height - 6);
+    if (t < 0 || t > window.innerHeight - r0.height) return null;
+    return { l: keepX ? r0.left : Math.round(r.left + (r.width - r0.width) / 2), t };
+  }
   function mountButton() {
     if (btn || !document.body) return;
     btn = el('button', 'position:fixed;z-index:2147483599;width:58px;height:64px;padding:4px 2px;border-radius:12px;border:1px solid #8ea3bd;color:#fff;cursor:grab;touch-action:none;box-shadow:0 2px 8px rgba(0,0,0,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:bold 13px/1.15 "Microsoft JhengHei",sans-serif');
     let pos = null;
     try { pos = JSON.parse(localStorage.getItem(POS) || 'null'); } catch (e) { pos = null; }
+    btnSide = pos && (pos.side === 'left' || pos.side === 'right') ? pos.side : null;
     btn.style.left = (pos && pos.x >= 0 ? pos.x : 8) + 'px';
     btn.style.top = (pos && pos.y >= 0 ? pos.y : Math.max(8, window.innerHeight - 160)) + 'px';
     clampBtn();
@@ -22463,17 +23284,30 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
     btn.addEventListener('pointerdown', (e) => { drag = { dx: e.clientX - btn.offsetLeft, dy: e.clientY - btn.offsetTop }; moved = false; btn.setPointerCapture(e.pointerId); });
     btn.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      const x = Math.min(window.innerWidth - 60, Math.max(0, e.clientX - drag.dx)), y = Math.min(window.innerHeight - 66, Math.max(0, e.clientY - drag.dy));
+      const x = Math.min(window.innerWidth - 58, Math.max(0, e.clientX - drag.dx)), y = Math.min(window.innerHeight - 66, Math.max(0, e.clientY - drag.dy));
       if (Math.abs(x - btn.offsetLeft) + Math.abs(y - btn.offsetTop) > 2) moved = true;
       btn.style.left = x + 'px'; btn.style.top = y + 'px';
     });
     btn.addEventListener('pointerup', () => {
       if (!drag) return;
       drag = null;
-      if (moved) { try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop })); } catch (e) { /* ignore */ } }
+      if (moved) {
+        // 1.0.6 拉到左邊或右邊視窗邊緣附近（48px 內）放開，就吸附到邊緣
+        const l = btn.offsetLeft;
+        btnSide = l < 48 ? 'left' : l > window.innerWidth - 58 - 48 ? 'right' : null;
+        if (btnSide) { btn.style.transition = 'left .15s ease-out'; clampBtn(); setTimeout(() => { btn.style.transition = ''; }, 200); }
+        try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop, side: btnSide })); } catch (e) { /* ignore */ }
+        setTimeout(() => { sz.refresh(); const m = pqMagnet(btn, !!btnSide); if (m) { if (!btnSide) btn.style.left = pqLeftFor(btn, m.l) + 'px'; btn.style.top = m.t + 'px'; } unstack(true); try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop, side: btnSide })); } catch (e) { /* ignore */ } }, 220);
+      }
       else openPanel();
     });
     document.body.append(btn);
+    btn.setAttribute('data-pq-float', 'c-cart');
+    window.addEventListener('pq-float-open', (e) => { if (e.detail === 'c-cart') { e.preventDefault(); openPanel(); } });   // 極簡瀏覽器把按鈕放在網址列後面時，按那裡的按鈕會送這個事件
+    const unstack = (all) => { if (!all && btn.matches(':active')) return; const p = pqFreeSpot(btn, !all); if (p) { if (p.col) { btnSide = null; btn.style.left = pqLeftFor(btn, p.l) + 'px'; } btn.style.top = p.t + 'px'; try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop, side: btnSide })); } catch (e) { /* ignore */ } } };
+    setInterval(() => { if (!document.hidden) unstack(false); }, 2000);
+    const sz = pqSizable(btn, 'pq-cart-auto-size', () => { try { localStorage.setItem(POS, JSON.stringify({ x: btn.offsetLeft, y: btn.offsetTop, side: btnSide })); } catch (e) { /* ignore */ } unstack(true); });   // Ctrl＋滾輪調整大小
+    window.addEventListener('resize', () => setTimeout(() => unstack(false), 60));
     paint();
   }
   const ready = () => { mountButton(); setInterval(() => { mountButton(); tick(false); }, TICK_MS); setInterval(() => { refreshChar().then(paint, paint); }, 3000); };
@@ -31891,7 +32725,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
           el('div', { class: 'row' }, btn('↻ 重新檢測', () => { diag = diagnose(); lastHtmlKey = ''; render(); })),
           el('div', { class: 'note', textContent: '在「遊戲畫面」和「選角畫面」各檢測一次最準。' }));
       } else {
-        // 角色（6 格；v0.9.3 取消 A／B 組）
+        // 角色（12 格；v0.9.3 取消 A／B 組；v0.11.8 6 → 12 格）
         body.append(el('div', { class: 'sec', textContent: '角色（點一下快速換角色）' }));
         const grid = el('div', { class: 'row' });
         for (const s of slotKeys(cfg.group)) {
@@ -31902,7 +32736,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
           grid.append(bt);
         }
         body.append(grid);
-        body.append(el('div', { class: 'note', textContent: `換帳號請切換 Safari 設定檔（每個設定檔各自登入、各自記 6 個角色）。換角色會先按遊戲的「換角色」，沒有的話重新整理回到選角畫面再自動進入。` }));
+        body.append(el('div', { class: 'note', textContent: `換帳號請切換 Safari 設定檔（每個設定檔各自登入、各自記 12 個角色）。換角色會先按遊戲的「換角色」，沒有的話重新整理回到選角畫面再自動進入。` }));
         body.append(el('div', { class: 'row' },
           btn('📌 固定目前角色', bindCurrent),
           btn('取消固定', () => { delete cfg.bindings[cfg.slot]; save(); st.select = 'OFF'; st.message = `已取消 ${slotLabel(cfg.slot)} 的固定角色`; lastHtmlKey = ''; render(); })));
@@ -31951,7 +32785,7 @@ html[${ATTR}="on"] .ui2-cell-label { font-size: 11px; line-height: 13px; -webkit
         body.append(check('狀態／技能選單旁加「🔎 分類」（依職業分組、可搜尋，目前角色的職業排最前面）', store.get('statusPicker', true), (v) => { store.set('statusPicker', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('掛機設定「配置檔」選了配置，自動帶入「配置名稱」', store.get('profileName', true), (v) => { store.set('profileName', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('怪物控制「全部清除」旁加「全部加入」、本圖攻擊方式、全部怪物動作、批次逃生', store.get('monAddAll', true), (v) => { store.set('monAddAll', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
-        body.append(check('內建：PQ 技能加點與寵物補給增強器 v1.42.5（Mark Jheng；三欄技能樹、一鍵點滿、寵物飼料補給）', store.get('skillPlus', true), (v) => { store.set('skillPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
+        body.append(check('內建：PQ 技能加點與寵物補給增強器 v1.44.83.2（Mark Jheng；三欄技能樹、一鍵點滿、寵物飼料補給）', store.get('skillPlus', true), (v) => { store.set('skillPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('內建：PQ 地點與戰況增強器（Mark Jheng；地點面板重製、彈出式選圖、傳送費、MVP 狀態、傳送之陣一鍵前往）', store.get('locationPlus', true), (v) => { store.set('locationPlus', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('屬性目標值、▲▼ 與技能＋−長按連點', store.get('statAssist', true), (v) => { store.set('statAssist', v); st.message = '這個開關在重新整理後生效'; lastHtmlKey = ''; render(); }));
         body.append(check('背包長按物品：本角設定、→ 全角色、☑ 複選', store.get('itemMenu', true), (v) => { store.set('itemMenu', v); pushPlus(); }));
